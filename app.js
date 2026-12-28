@@ -42,21 +42,28 @@ const io=a=>{const i=sum(a.filter(t=>cat(t.cat).t==='in')),o=sum(a.filter(t=>cat
 const rm=t=>t.fm||t.ym,got=(pid,k)=>sum(T.filter(t=>t.pid===pid&&rm(t)===k&&isRent(t)));
 // השכירות שהייתה בתוקף בחודש k: הנוכחית או אחת מהקודמות (past), או undefined
 const lease=(p,k)=>[p,...(p.past||[])].find(l=>l.rent>0&&l.leaseStart&&k>=l.leaseStart&&(!l.leaseEnd||k<=l.leaseEnd));
-const lastMonth=()=>{const n=now();return S.year<n.y?12:S.year>n.y?0:n.d>=26?n.m:n.m-1};
+const lastMonth=(y=S.year)=>{const n=now();return y<n.y?12:y>n.y?0:n.d>=26?n.m:n.m-1};
 
 function alerts(){
   const out=[],lm=lastMonth(),sc=props().filter(p=>!p.archived&&(S.pid==='all'||p.id===S.pid));
   for(const p of sc){
     const off=p.dismissed||{},push=(k,b,s,acts)=>{k+='-'+S.year;if(!off[k])out.push({b:`${nm(p)}: ${b}`,s,acts,p:p.id,k})};
+    if(S.year===now().y){let d=0;for(let m=1;m<=12;m++){const k=ym(S.year-1,m),l=lease(p,k);if(l)d+=l.rent-got(p.id,k)}if(d>1)push('prev',L(`נשאר חוב שכר דירה של ${fmt(d)} מ־${S.year-1}`,`${fmt(d)} of rent still owed from ${S.year-1}`),L('תשלום שמגיע עכשיו רושמים עם "עבור חודש" של השנה הקודמת.','Record a late payment with "Rent for month" set to last year.'),`<button data-act="year" data-d="-1">${L('לשנת','Go to')} ${S.year-1}</button>`)}
     let exp=0,rec=0;const miss=[];
     for(let m=1;m<=lm;m++){const k=ym(S.year,m);const l=lease(p,k);if(!l)continue;const g=got(p.id,k);exp+=l.rent;rec+=g;if(!g)miss.push(m)}
     if(exp-rec>1)push('rent',L(`חסרים ${fmt(exp-rec)} בשכר הדירה`,`${fmt(exp-rec)} of rent missing`),`${L('צפוי','Expected')} ${fmt(exp)}, ${L('התקבל','received')} ${fmt(rec)}${miss.length?`. ${L('לא נרשם תשלום','No payment recorded')}: ${miss.map(m=>M[m-1]).join(', ')}`:''}`,miss.length?`<button data-act="gomonth" data-m="${miss[0]}">${L('לרישום','Record')}</button>`:'');
-    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount)continue;const ms=[];for(let m=1;m<=lm;m++){const k=ym(S.year,m);if(f.from&&k<f.from||c==='mgmt'&&!lease(p,k))continue;if(!T.some(t=>t.pid===p.id&&t.ym===k&&t.cat===c))ms.push(m)}
+    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount)continue;const ms=[];for(let m=1;m<=lm;m++){const k=ym(S.year,m);if(f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!lease(p,k))continue;if(!T.some(t=>t.pid===p.id&&t.ym===k&&t.cat===c))ms.push(m)}
       if(ms.length)push(c,`${cat(c).n} ${L('לא נרשם','not recorded')}`,`${ms.length>2?`${ms.length} ${L('חודשים','months')}: `:''}${ms.map(m=>M[m-1]).join(', ')}`,`<button data-act="fill" data-p="${esc(p.id)}" data-c="${c}" data-ms="${ms}">${L('רשום','Record')} ${fmt(f.amount)} ${L('לכל חודש','for each month')}</button>`)}
     if(lm>=11)for(const c of['tax','ins'])if(!inYear(p.id).some(t=>t.cat===c))push(c,L(`לא נרשם תשלום ${cat(c).n} השנה`,`No ${cat(c).n} payment recorded this year`),'',`<button data-act="add" data-p="${esc(p.id)}" data-c="${c}">${L('הוספה','Add')}</button>`);
   }
   for(const t of inYear())if(t.check)out.push({b:`${pn(t.pid)}: ${esc(note(t)||cat(t.cat).n)}, ${fmt(t.amount,1)}`,s:esc(L(t.check,t.checkEn||t.check)),raw:1,acts:`<button data-act="edit" data-id="${esc(t.id)}">${L('עריכה','Edit')}</button>`,t:t.id});
   return out;
+}
+// תשלומים צפויים: p.plan = [{id,ym:'YYYY' או 'YYYY-MM',cat,amount,note,noteEn}]
+const plans=()=>props().filter(p=>!p.archived&&(S.pid==='all'||p.id===S.pid)).flatMap(p=>(p.plan||[]).map(i=>({...i,p}))).filter(i=>{const y=+i.ym.slice(0,4);return y===S.year||S.year===now().y&&y<S.year}).sort((a,b)=>(a.ym.length<5?a.ym+'-99':a.ym).localeCompare(b.ym.length<5?b.ym+'-99':b.ym));
+function planCard(){
+  const a=plans();if(!a.length&&S.year<now().y)return'';const cur=ym(now().y,now().m);
+  return`<section class="card"><div class="head"><h2>${L('תשלומים צפויים ב־','Upcoming payments in ')}${S.year}${a.length?` · ${fmt(sum(a))}`:''}</h2><button class="soft" data-act="plan">${L('הוספה','Add')}</button></div>${a.length?`<ul class="rows alert">${a.map(i=>`<li><div class="t"><b>${cat(i.cat).n}, ${i.amount?fmt(i.amount,i.amount%1?1:0):L('סכום לא ידוע','amount unknown')}</b><span class="sub">${esc(nm(i.p))} · ${i.ym.length<5?L('במהלך ','During ')+i.ym:mname(i.ym)}${i.ym.length>4&&i.ym<cur?` · ${L('עבר המועד','overdue')}`:i.ym===cur?` · ${L('החודש','this month')}`:''}${note(i)?` · ${esc(note(i))}`:''}</span></div><div class="acts"><button data-act="planpay" data-p="${esc(i.p.id)}" data-id="${esc(i.id)}">${L('שולם','Paid')}</button><button class="line" data-act="plan" data-p="${esc(i.p.id)}" data-id="${esc(i.id)}">${L('עריכה','Edit')}</button></div></li>`).join('')}</ul>`:`<p class="sub">${L('אפשר לרשום כאן תשלומים שעוד לא שולמו, כמו ארנונה או ביטוח.','List payments that are not made yet, such as property tax or insurance.')}</p>`}</section>`;
 }
 const strip=p=>{const lm=lastMonth();return`<div class="strip" role="img" aria-label="${L('שכר דירה לפי חודש','Rent by month')}">${M.map((n,i)=>{const k=ym(S.year,i+1),g=got(p.id,k),l=lease(p,k);let c='',s=L('צפוי','Expected');if(l&&i<lm){c=g>=l.rent-1?'ok':g?'part':'no';s=g?L('התקבל','Received')+' $'+g.toLocaleString('en-US'):L('לא נרשם','Not recorded')}else if(g){c='part';s=L('התקבל','Received')+' $'+g.toLocaleString('en-US')}else if(!l)s=L('לא מושכר','Not rented');return`<span class="${c}" title="${n}: ${s}">${c==='no'?'!':i+1}</span>`}).join('')}</div>`};
 
@@ -78,6 +85,7 @@ home(){
   <div class="hero w7"><div><p>${L(`${r.n<0?'הפסד':'רווח'} נטו ב־${S.year}`,`Net ${r.n<0?'loss':'profit'} in ${S.year}`)}</p><span class="big">${fmt(r.n)}</span></div><div class="trio">${[[L('הכנסות','Income'),r.i],[L('הוצאות','Expenses'),r.o],[L('נטו שוטף','Operating net'),op.n]].map(x=>`<div><span>${x[0]}</span><b>${fmt(x[1])}</b></div>`).join('')}</div></div>
   <div class="card w5"><div class="head" style="margin:0"><h2>${L('שכר דירה,','Rent,')} ${M[cm()-1]}</h2><b>${pc}%</b></div>${ls.length?`<div class="bar" role="img" aria-label="${pc}%"><i style="width:${pc}%"></i></div><div class="tiles"><div><span>${L('התקבל','Received')}</span><b>${fmt(gt)}</b></div><div class="${ex-gt>1?'':'z'}"><span>${L('חסר','Still due')}</span><b>${fmt(Math.max(0,ex-gt))}</b></div></div><ul class="rows rent">${ls.map(p=>`<li><span class="av">${ini(lease(p,k).tenant||p.name)}</span><div class="t"><b>${esc(lease(p,k).tenant||L('ללא דייר','No tenant'))}</b><span class="sub">${esc(nm(p))} · ${fmt(got(p.id,k))} / ${fmt(lease(p,k).rent)}</span></div>${tag(stat(p,k))}</li>`).join('')}</ul>`:`<p class="sub">${L('אין דירה מושכרת בחודש הזה.','No unit is rented this month.')}</p>`}</div>
   <div class="quick">${qa('data-act="add" data-c="rent"',I.cash,L('קבלת שכירות','Rent received'))}${qa('data-act="add" data-c="maint"',I.bill,L('הוצאה','Expense'))}${qa('data-act="gomonth" data-m="'+cm()+'"',I.cal,L('סימון חודש','This month'))}${qa('data-act="view" data-v="report"',I.rep,L('דוח שנתי','Annual report'))}</div>
+  ${planCard()}
   <section><div class="head"><h2>${list.length>1?L('הדירות','Units'):L('הדירה','Unit')}</h2></div><div class="apts">${list.map(p=>{const a=io(inYear(p.id)),o=io(inYear(p.id).filter(t=>!cat(t.cat).once));return`<div class="apt unit"><span class="photo">${pic(p)}${tag(stat(p,k))}</span><div><h3>${esc(nm(p))}</h3><p class="sub">${esc((lease(p,k)||p).tenant||L('ללא דייר','No tenant'))}${(lease(p,k)||p).rent?` · ${fmt((lease(p,k)||p).rent)} ${L('לחודש','/ month')}`:''}</p><dl><div><dt>${L('נטו','Net')}</dt><dd>${fmt(a.n)}</dd></div><div><dt>${L('נטו שוטף','Operating net')}</dt><dd>${fmt(o.n)}</dd></div>${p.value?`<div><dt>${L('תשואה שוטפת','Operating yield')}</dt><dd><span class="n">${(o.n/p.value*100).toFixed(1).replace('-','−')}%</span></dd></div>`:''}</dl><p class="sub">${L('שכר דירה ב־','Rent in ')}${S.year}</p>${strip(p)}</div></div>`}).join('')}</div><p class="sub" style="margin-top:10px">${L('ירוק: שולם במלואו. צהוב: שולם חלקית. סימן קריאה: לא נרשם תשלום.','Green: paid in full. Yellow: partly paid. Exclamation mark: no payment recorded.')}</p></section>
   <div class="card w7"><div class="head"><h2>${L('תזרים לפי חודש','Cash flow by month')}</h2><div class="seg"><button data-act="mode" data-v="" aria-pressed="${!S.all}">${L('שוטף','Operating')}</button><button data-act="mode" data-v="1" aria-pressed="${S.all}">${L('כולל חד-פעמי','With one-time')}</button></div></div>${chart()}</div>
   <div class="card w5"><div class="head"><h2>${L('תנועות אחרונות','Recent entries')}</h2><button class="soft" data-act="view" data-v="tx">${L('הכול','All')}</button></div>${rec.length?`<ul class="rows tx">${rec.map(tr).join('')}</ul>`:`<p class="sub">${L('עדיין אין תנועות ב־','No entries yet in ')}${S.year}.</p>`}</div>
@@ -92,7 +100,7 @@ month(){
     const row=(n,d,b)=>`<li><div class="t"><b>${n}</b><span class="sub">${d}</span></div>${b}</li>`,rows=[],used=new Set;
     const g=got(p.id,k);T.forEach(t=>{if(t.pid===p.id&&rm(t)===k&&isRent(t)&&lease(p,k))used.add(t.id)});
     const l=lease(p,k);if(l){const left=Math.round((l.rent-g)*100)/100;rows.push(row(L('שכר דירה','Rent'),g?L(`התקבל ${fmt(g)} מתוך ${fmt(l.rent)}`,`Received ${fmt(g)} of ${fmt(l.rent)}`):`${L('צפוי','Expected')} ${fmt(l.rent)}`,left>1?`<div class="acts"><button data-act="quick" data-p="${esc(p.id)}" data-c="rent" data-a="${left}">${L('התקבל','Received')} ${fmt(left)}</button><button class="line" data-act="add" data-p="${esc(p.id)}" data-c="rent">${L('סכום אחר','Other amount')}</button></div>`:`<b>✓ ${L('התקבל','Received')}</b>`))}
-    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount||f.from&&k<f.from)continue;const x=T.filter(t=>t.pid===p.id&&t.ym===k&&t.cat===c);if(c==='mgmt'&&!lease(p,k)&&!x.length)continue;x.forEach(t=>used.add(t.id));rows.push(row(cat(c).n,x.length?`${L('נרשם','Recorded')} ${fmt(sum(x))}`:`${L('קבוע','Fixed')} ${fmt(f.amount)}`,x.length?`<b>✓ ${L('שולם','Paid')}</b>`:`<button data-act="quick" data-p="${esc(p.id)}" data-c="${c}" data-a="${f.amount}">${L('שולם','Paid')} ${fmt(f.amount)}</button>`))}
+    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount||f.from&&k<f.from)continue;const x=T.filter(t=>t.pid===p.id&&t.ym===k&&t.cat===c);if(c==='mgmt'&&!lease(p,k)&&!x.length)continue;x.forEach(t=>used.add(t.id));rows.push(row(cat(c).n,x.length?`${L('נרשם','Recorded')} ${fmt(sum(x))}`:f.paidTo&&k<=f.paidTo?`${L('שולם מראש עד','Prepaid through')} ${mname(f.paidTo)}`:`${L('קבוע','Fixed')} ${fmt(f.amount)}`,x.length||f.paidTo&&k<=f.paidTo?`<b>✓ ${L('שולם','Paid')}</b>`:`<button data-act="quick" data-p="${esc(p.id)}" data-c="${c}" data-a="${f.amount}">${L('שולם','Paid')} ${fmt(f.amount)}</button>`))}
     const rest=T.filter(t=>t.pid===p.id&&t.ym===k&&!used.has(t.id));
     return`<div class="apt"><div class="head" style="margin:0"><h3>${esc(nm(p))}</h3>${tag(stat(p,k))}</div><ul class="rows">${rows.join('')||`<li class="sub">${L('אין תשלומים קבועים לחודש זה','No fixed payments this month')}</li>`}</ul>${rest.length?`<p class="sub" style="margin-top:14px">${L('תנועות נוספות','Other entries')}</p><ul class="rows tx">${rest.map(tr).join('')}</ul>`:''}<p style="margin-top:14px"><button class="line" data-act="add" data-p="${esc(p.id)}" data-c="maint">${L('הוספת הוצאה אחרת','Add another expense')}</button></p></div>`}).join('')}</div>`;
 },
@@ -157,7 +165,7 @@ function openTx(t,vals){
   <div class="acts"><button>${L('שמירה','Save')}</button><button type="button" class="line" data-act="close">${L('ביטול','Cancel')}</button>${t.id?`<button type="button" class="bad" data-act="deltx" data-id="${esc(t.id)}">${L('מחיקה','Delete')}</button>`:''}</div></form>`;fillForm(vals);if(!t.id)$('f-amount').focus();
 }
 const fms=(y,v)=>{const a=[];for(let i=-6;i<15;i++){const d=new Date(y,i,1);a.push(ym(d.getFullYear(),d.getMonth()+1))}if(v&&!a.includes(v))a.unshift(v);return a.map(k=>[k,mname(k)])};
-const fmw=()=>{$('f-fmw').hidden=!isRent({cat:$('f-cat').value})};
+const fmw=()=>{if($('f-fmw'))$('f-fmw').hidden=!isRent({cat:$('f-cat').value})};
 const catopt=(t,v)=>opt(Object.entries(CATS).filter(([,c])=>c.t===t).map(([k,c])=>[k,c.n]),v);
 function openProp(p={},vals){
   form={kind:'prop',id:p.id||null,seed:p};const has=p.id&&T.some(t=>t.pid===p.id);
@@ -166,6 +174,16 @@ function openProp(p={},vals){
   <fieldset><legend>${L('תשלומים קבועים בכל חודש','Fixed monthly payments')}</legend>${FIXED.map(c=>`<label>${cat(c).n}<input name="x_${c}" id="f-x-${c}" inputmode="decimal" value="${p.fixed?.[c]?.amount||''}" placeholder="${L('אין','None')}"></label>`).join('')}</fieldset>
   <label>${L('הערות','Notes')}<textarea name="notes" id="f-notes" rows="2">${esc(p.notes)}</textarea></label><label>${L('הערות באנגלית (רשות)','Notes in English (optional)')}<textarea name="notesEn" id="f-notesEn" dir="ltr" rows="2">${esc(p.notesEn)}</textarea></label>${p.id?`<label class="chk"><input type="checkbox" name="archived" id="f-arch" ${p.archived?'checked':''}>${L('להעביר לארכיון (הנתונים נשמרים)','Move to archive (data is kept)')}</label>`:''}<p class="err" id="ferr" hidden></p>
   <div class="acts"><button>${L('שמירה','Save')}</button><button type="button" class="line" data-act="close">${L('ביטול','Cancel')}</button>${p.id&&!has?`<button type="button" class="bad" data-act="delprop" data-id="${esc(p.id)}">${L('מחיקה','Delete')}</button>`:''}</div></form>`;fillForm(vals);
+}
+function openPlan(d){
+  const p=P.find(p=>p.id===d.p)||(S.pid!=='all'?P.find(p=>p.id===S.pid):props()[0]);if(!p)return openProp();
+  const i=(p.plan||[]).find(i=>i.id===d.id)||{ym:String(S.year)};form={kind:'plan',id:d.id?p.id:null,seed:i};
+  $('dlg').innerHTML=`<form id="fl_"><h2>${i.id?L('עריכת תשלום צפוי','Edit upcoming payment'):L('תשלום צפוי חדש','New upcoming payment')}</h2><label>${L('סכום בדולר (אפשר להשאיר ריק)','Amount in USD (may be empty)')}<input class="amount" name="amount" id="f-amount" inputmode="decimal" autocomplete="off" value="${i.amount||''}" placeholder="0.00"></label><div class="g2"><label>${L('דירה','Unit')}<select name="pid" id="f-pid" ${i.id?'disabled':''}>${opt(P.filter(x=>!x.archived||x.id===p.id).map(x=>[x.id,nm(x)]),p.id)}</select></label><label>${L('קטגוריה','Category')}<select name="cat" id="f-cat">${catopt('out',i.cat||'tax')}</select></label></div>${mpick('d',L('חודש','Month'),i.ym.length>4?i.ym:'',1)}<label>${L('הערה או ספק','Note or vendor')}<input name="note" id="f-note" value="${esc(i.note)}"></label><label>${L('הערה באנגלית (רשות)','Note in English (optional)')}<input name="noteEn" id="f-noteEn" dir="ltr" value="${esc(i.noteEn)}"></label><p class="err" id="ferr" hidden></p><div class="acts"><button>${L('שמירה','Save')}</button><button type="button" class="line" data-act="close">${L('ביטול','Cancel')}</button>${i.id?`<button type="button" class="bad" data-act="delplan" data-p="${esc(p.id)}" data-id="${esc(i.id)}">${L('מחיקה','Delete')}</button>`:''}</div></form>`;$('f-dY').value=i.ym.slice(0,4);fillForm();
+}
+const setPlan=(p,plan)=>save('properties',p.id,{...strip_(p),plan});
+async function savePlan(v,id,i){
+  const p=P.find(p=>p.id===(id||v.pid)),x={id:i.id||Date.now().toString(36),ym:v.dM?ym(v.dY,v.dM):v.dY,cat:v.cat,amount:num(v.amount),note:v.note.trim()};if(v.noteEn.trim())x.noteEn=v.noteEn.trim();
+  await setPlan(p,i.id?p.plan.map(o=>o.id===i.id?x:o):[...(p.plan||[]),x]);$('dlg').close();toast(+v.dY===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${v.dY}`);
 }
 function openSwap(p,vals){
   form={kind:'swap',id:p.id,seed:p};
@@ -191,11 +209,12 @@ $('dlg').addEventListener('submit',async e=>{
   try{
     if(kind==='tx'){
       const a=num(v.amount),d=v.day?+v.day:null;if(!a)return ferr(L('צריך סכום גדול מאפס','Enter an amount above zero'));if(d!=null&&!(d>=1&&d<=new Date(+v.y,+v.m,0).getDate()))return ferr(L('היום לא קיים בחודש הזה','That day does not exist in this month'));
-      const x={pid:v.pid,ym:ym(v.y,v.m),cat:v.cat,amount:a,note:v.note.trim()};if(d)x.day=d;if(isRent(x)&&v.fm&&v.fm!==x.ym)x.fm=v.fm;if(v.noteEn.trim())x.noteEn=v.noteEn.trim();await save('tx',id,x);$('dlg').close();toast(+v.y===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${v.y}`);
+      const x={pid:v.pid,ym:ym(v.y,v.m),cat:v.cat,amount:a,note:v.note.trim()};if(d)x.day=d;if(isRent(x)&&v.fm&&v.fm!==x.ym)x.fm=v.fm;if(v.noteEn.trim())x.noteEn=v.noteEn.trim();await save('tx',id,x);if(seed.plan){const p=P.find(p=>p.plan?.some(i=>i.id===seed.plan));if(p)await setPlan(p,p.plan.filter(i=>i.id!==seed.plan))}$('dlg').close();toast(+v.y===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${v.y}`);
+    }else if(kind==='plan'){await savePlan(v,id,seed);
     }else if(kind==='swap'){await saveSwap(v,id,seed);
     }else{
       if(!v.name.trim())return ferr(L('צריך שם לדירה','The unit needs a name'));const k=n=>v[n+'M']?ym(v[n+'Y'],v[n+'M']):'',ls=k('ls'),le=k('le');if(ls&&le&&le<ls)return ferr(L('סיום החוזה לפני תחילתו','The lease ends before it starts'));
-      const fixed={};for(const c of FIXED){const a=num(v['x_'+c]);if(a)fixed[c]={amount:a,from:seed.fixed?.[c]?.from||ym(now().y,now().m)}}
+      const fixed={};for(const c of FIXED){const a=num(v['x_'+c]);if(a)fixed[c]={...seed.fixed?.[c],amount:a,from:seed.fixed?.[c]?.from||ym(now().y,now().m)}}
       await save('properties',id,{...strip_(seed),name:v.name.trim(),nameEn:v.nameEn.trim(),notesEn:v.notesEn.trim(),address:v.address.trim(),value:num(v.value),tenant:v.tenant.trim(),rent:num(v.rent),leaseStart:ls,leaseEnd:le,fixed,notes:v.notes.trim(),archived:!!v.archived,order:seed.order||P.length+1});$('dlg').close();toast(L('פרטי הדירה נשמרו','Unit details saved'));
     }
   }catch(x){fail(x)}finally{busy=false}
@@ -270,7 +289,10 @@ mode:d=>{S.all=!!d.v;render()},sel:d=>{S.sel=S.sel===+d.i?null:+d.i;render()},
 mstep:d=>{let m=S.m+ +d.d;if(m<1){if($('yprev').disabled)return;m=12;S.year--}if(m>12){if($('ynext').disabled)return;m=1;S.year++}S.m=m;render()},gomonth:d=>{S.m=+d.m;go('month')},
 add:d=>openTx({pid:d.p,cat:d.c}),edit:d=>{const t=T.find(t=>t.id===d.id);t&&openTx(t)},prop:d=>openProp(P.find(p=>p.id===d.id)),close:()=>$('dlg').close(),
 ftype:d=>{$('f-type').value=d.v;$('f-cat').innerHTML=catopt(d.v,d.v==='out'?'maint':'rent');fmw();for(const b of $('dlg').querySelectorAll('.seg button'))b.setAttribute('aria-pressed',b.dataset.v===d.v)},
-async quick(d){const id=await save('tx',null,{pid:d.p,ym:ym(S.year,S.m),cat:d.c,amount:+d.a,note:''});toast(L('נרשם','Recorded'),()=>del('tx',id).catch(fail))},
+async quick(d){const k=ym(S.year,S.m),c=ym(now().y,now().m),x={pid:d.p,ym:k,cat:d.c,amount:+d.a,note:''};if(d.c==='rent'&&k>c){x.ym=c;x.fm=k}const id=await save('tx',null,x);toast(L('נרשם','Recorded'),()=>del('tx',id).catch(fail))},
+plan(d){openPlan(d)},
+planpay(d){const i=P.find(p=>p.id===d.p).plan.find(i=>i.id===d.id),n=now();openTx({pid:d.p,cat:i.cat,amount:i.amount||undefined,note:i.note||'',noteEn:i.noteEn||'',ym:ym(n.y,n.m),day:n.d,plan:i.id})},
+async delplan(d){const p=P.find(p=>p.id===d.p),o=p.plan;await setPlan(p,o.filter(i=>i.id!==d.id));$('dlg').close();toast(L('נמחק','Deleted'),()=>setPlan(P.find(x=>x.id===p.id),o).catch(fail))},
 swap(d){openSwap(P.find(p=>p.id===d.id))},
 async fill(d){const ids=[],a=P.find(p=>p.id===d.p).fixed[d.c].amount;for(const m of d.ms.split(','))ids.push(await save('tx',null,{pid:d.p,ym:ym(S.year,+m),cat:d.c,amount:a,note:''}));toast(L(`נרשמו ${ids.length} תשלומים`,`${ids.length} payments recorded`),async()=>{try{for(const i of ids)await del('tx',i)}catch(e){fail(e)}})},
 async deltx(d){const t=T.find(t=>t.id===d.id);await del('tx',d.id);$('dlg').close();toast(L('התנועה נמחקה','Entry deleted'),()=>save('tx',t.id,strip_(t)).catch(fail))},
@@ -313,10 +335,11 @@ async backup(){const o=a=>Object.fromEntries(a.map(({id,...d})=>[id,d]));await d
 let imp=null;
 document.addEventListener('change',async e=>{if(e.target.id!=='imp')return;imp=null;try{
   const d=JSON.parse(await e.target.files[0].text()),ok=o=>o&&typeof o==='object'&&!Array.isArray(o),id=k=>/^[\w-]{1,80}$/.test(k);
+  if(d.app==='rentals'&&ok(d.patch)&&Object.entries(d.patch).every(([k,p])=>id(k)&&ok(p))){if(!Object.keys(d.patch).every(k=>P.some(p=>p.id===k)))return ferr(L('קודם טוענים את קובץ הנתונים הראשי','Load the main data file first'));d.properties={}}else d.patch={};
   if(d.app!=='rentals'||!ok(d.properties)||!ok(d.tx)||!Object.entries(d.properties).every(([k,p])=>id(k)&&ok(p)&&typeof p.name==='string')||!Object.entries(d.tx).every(([k,t])=>id(k)&&ok(t)&&/^\d{4}-\d\d$/.test(t.ym)&&typeof t.amount==='number'&&typeof t.pid==='string'&&typeof t.cat==='string'))throw Error('format');
-  imp=d;const n=Object.keys(d.properties).length,m=Object.keys(d.tx).length;ferr('');$('ferr').textContent=L(`בקובץ ${n} דירות ו-${m} תנועות. `,`The file has ${n} units and ${m} entries. `);const b=document.createElement('button');b.type='button';b.dataset.act='load';b.textContent=L('לטעון','Load');$('ferr').append(b)
+  imp=d;const n=Object.keys(d.properties).length,m=Object.keys(d.tx).length;ferr('');$('ferr').textContent=Object.keys(d.patch).length?L(`עדכון ל-${Object.keys(d.patch).length} דירות${m?`, ו-${m} תנועות`:''}. `,`Update for ${Object.keys(d.patch).length} units${m?` and ${m} entries`:''}. `):L(`בקובץ ${n} דירות ו-${m} תנועות. `,`The file has ${n} units and ${m} entries. `);const b=document.createElement('button');b.type='button';b.dataset.act='load';b.textContent=L('לטעון','Load');$('ferr').append(b)
 }catch(x){console.error(x);ferr(L('זה לא קובץ גיבוי של ניהול דירות','This is not a backup file from this app'))}});
-A.load=async()=>{if(!navigator.onLine)return ferr(L('צריך חיבור לאינטרנט כדי לטעון','Loading needs an internet connection'));const w=[...Object.entries(imp.properties).map(x=>['properties',...x]),...Object.entries(imp.tx).map(x=>['tx',...x])];for(let i=0;i<w.length;i+=400){const b=db.batch();for(const[k,id,d]of w.slice(i,i+400))b.set(col[k].doc(id),d);await b.commit()}$('dlg').close();toast(L('הנתונים נטענו','Data loaded'))};
+A.load=async()=>{if(!navigator.onLine)return ferr(L('צריך חיבור לאינטרנט כדי לטעון','Loading needs an internet connection'));const w=[...Object.entries(imp.properties).map(x=>['properties',...x]),...Object.entries(imp.tx).map(x=>['tx',...x])];for(let i=0;!i||i<w.length;i+=400){const b=db.batch();for(const[k,id,d]of w.slice(i,i+400))b.set(col[k].doc(id),d);if(!i)for(const[id,d]of Object.entries(imp.patch))b.set(col.properties.doc(id),d,{merge:true});await b.commit()}$('dlg').close();toast(L('הנתונים נטענו','Data loaded'))};
 
 const v0=location.hash.slice(1);if(V[v0])S.view=v0;
 if(!window.FIREBASE_CONFIG?.apiKey){msg=['האתר עוד לא מחובר ל-Firebase.','This site is not connected to Firebase yet.'];render()}
