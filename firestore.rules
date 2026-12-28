@@ -17,5 +17,22 @@ service cloud.firestore {
         && request.resource.data.amount is number
         && request.resource.data.get('note', '').size() <= 2000;
     }
+    // חשבוניות וקבלות: פרטי הקובץ, והתוכן בחלקים
+    match /users/{uid}/files/{id} {
+      allow read, delete: if mine(uid);
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['tx','name','type','size','n'])
+        && request.resource.data.tx is string
+        && request.resource.data.name is string && request.resource.data.name.size() <= 200
+        && request.resource.data.type in ['image/jpeg','application/pdf']
+        && request.resource.data.size is int
+        && request.resource.data.n is int && request.resource.data.n >= 1 && request.resource.data.n <= 8;
+      match /parts/{i} {
+        allow read, delete: if mine(uid);
+        allow create, update: if mine(uid) && i.matches('^[0-7]$')
+          && request.resource.data.keys().hasOnly(['d'])
+          && request.resource.data.d is bytes && request.resource.data.d.size() <= 800000;
+      }
+    }
   }
 }
