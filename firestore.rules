@@ -1,0 +1,21 @@
+rules_version = '2';
+// כל משתמש קורא וכותב רק את הנתונים שלו
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function mine(uid) { return request.auth != null && request.auth.uid == uid; }
+    match /users/{uid}/properties/{id} {
+      allow read, delete: if mine(uid);
+      allow create, update: if mine(uid) && request.resource.data.keys().size() <= 25
+        && request.resource.data.name is string && request.resource.data.name.size() <= 200;
+    }
+    match /users/{uid}/tx/{id} {
+      allow read, delete: if mine(uid);
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['pid','ym','cat','amount','note','noteEn','day','fm','check','checkEn'])
+        && request.resource.data.pid is string && request.resource.data.cat is string
+        && request.resource.data.ym.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.amount is number
+        && request.resource.data.get('note', '').size() <= 2000;
+    }
+  }
+}
