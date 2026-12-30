@@ -35,9 +35,11 @@ let form=null; // {kind,id,vals}
 
 // תרגום לאנגלית: שדה אנגלי אם מולא, אחרת הטקסט המקורי
 const nm=p=>p&&L(p.name,p.nameEn||p.name),note=t=>L(t.note,t.noteEn||t.note)||'';
-const props=()=>P.filter(p=>!p.archived||T.some(t=>t.pid===p.id&&t.ym.startsWith(S.year))).sort((a,b)=>(a.order||0)-(b.order||0)||a.name.localeCompare(b.name));
+const props=()=>P.filter(p=>!p.archived||T.some(t=>t.pid===p.id&&em(t).startsWith(S.year))).sort((a,b)=>(a.order||0)-(b.order||0)||a.name.localeCompare(b.name));
 const pn=id=>nm(P.find(p=>p.id===id))||L('דירה שנמחקה','Deleted unit');
-const inYear=(pid=S.pid)=>T.filter(t=>t.ym.startsWith(S.year+'-')&&(pid==='all'||t.pid===pid));
+// החודש שאליו התנועה שייכת בסיכומים: הוצאה עם fm נספרת בחודש שעבורו שולמה, שכר דירה לפי מועד התשלום
+const em=t=>t.fm&&!isRent(t)?t.fm:t.ym;
+const inYear=(pid=S.pid)=>T.filter(t=>em(t).startsWith(S.year+'-')&&(pid==='all'||t.pid===pid));
 const io=a=>{const i=sum(a.filter(t=>cat(t.cat).t==='in')),o=sum(a.filter(t=>cat(t.cat).t==='out'));return{i,o,n:Math.round((i-o)*100)/100}};
 // fm: החודש שעבורו שולם שכר הדירה, אם שונה מחודש התשלום
 const rm=t=>t.fm||t.ym,got=(pid,k)=>sum(T.filter(t=>t.pid===pid&&rm(t)===k&&isRent(t)));
@@ -54,7 +56,7 @@ function alerts(){
     let exp=0,rec=0;const miss=[];
     for(let m=1;m<=lm;m++){const k=ym(S.year,m);const l=lease(p,k);if(!l)continue;const g=got(p.id,k);exp+=l.rent;rec+=g;if(!g)miss.push(m)}
     if(exp-rec>1)push('rent',L(`חסרים ${fmt(exp-rec)} בשכר הדירה`,`${fmt(exp-rec)} of rent missing`),`${L('צפוי','Expected')} ${fmt(exp)}, ${L('התקבל','received')} ${fmt(rec)}${miss.length?`. ${L('לא נרשם תשלום','No payment recorded')}: ${miss.map(m=>M[m-1]).join(', ')}`:''}`,miss.length?`<button data-act="gomonth" data-m="${miss[0]}">${L('לרישום','Record')}</button>`:'');
-    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount)continue;const ms=[];for(let m=1;m<=lm;m++){const k=ym(S.year,m);if(f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!lease(p,k))continue;if(!T.some(t=>t.pid===p.id&&t.ym===k&&t.cat===c))ms.push(m)}
+    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount)continue;const ms=[];for(let m=1;m<=lm;m++){const k=ym(S.year,m);if(f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!lease(p,k))continue;if(!T.some(t=>t.pid===p.id&&em(t)===k&&t.cat===c))ms.push(m)}
       if(ms.length)push(c,`${cat(c).n} ${L('לא נרשם','not recorded')}`,`${ms.length>2?`${ms.length} ${L('חודשים','months')}: `:''}${ms.map(m=>M[m-1]).join(', ')}`,`<button data-act="fill" data-p="${esc(p.id)}" data-c="${c}" data-ms="${ms}">${L('רשום','Record')} ${fmt(f.amount)} ${L('לכל חודש','for each month')}</button>`)}
     if(lm>=11)for(const c of['tax','ins'])if(!inYear(p.id).some(t=>t.cat===c))push(c,L(`לא נרשם תשלום ${cat(c).n} השנה`,`No ${cat(c).n} payment recorded this year`),'',`<button data-act="add" data-p="${esc(p.id)}" data-c="${c}">${L('הוספה','Add')}</button>`);
   }
@@ -90,7 +92,7 @@ function yieldCard(){
 const strip=p=>{const lm=lastMonth();return`<div class="strip" role="img" aria-label="${L('שכר דירה לפי חודש','Rent by month')}">${M.map((n,i)=>{const k=ym(S.year,i+1),g=got(p.id,k),l=lease(p,k);let c='',s=L('צפוי','Expected');if(l&&i<lm){c=g>=l.rent-1?'ok':g?'part':'no';s=g?L('התקבל','Received')+' $'+g.toLocaleString('en-US'):L('לא נרשם','Not recorded')}else if(g){c='part';s=L('התקבל','Received')+' $'+g.toLocaleString('en-US')}else if(!l)s=L('לא מושכר','Not rented');return`<span class="${c}" title="${n}: ${s}">${c==='no'?'!':i+1}</span>`}).join('')}</div>`};
 
 function chart(){
-  const a=inYear().filter(t=>S.all||!cat(t.cat).once),d=M.map((_,i)=>io(a.filter(t=>+t.ym.slice(5)===i+1)));
+  const a=inYear().filter(t=>S.all||!cat(t.cat).once),d=M.map((_,i)=>io(a.filter(t=>+em(t).slice(5)===i+1)));
   const mx=Math.max(100,...d.flatMap(x=>[x.i,x.o])),p=10**Math.floor(Math.log10(mx)),st=[.25,.5,1,2,2.5,5].map(x=>x*p).find(s=>mx/s<=4)||p*5,top=Math.ceil(mx/st)*st,tk=[];for(let v=0;v<=top;v+=st)tk.push(v);
   const h=S.sel==null?null:d[S.sel],t=h||io(a),lab=h?M[S.sel]:S.year;
   return`<div class="read" id="read"><b style="color:var(--ink)">${lab}</b><span><i class="dot" style="background:var(--in)"></i>${L('הכנסות','Income')} ${fmt(t.i)}</span><span><i class="dot" style="background:var(--out)"></i>${L('הוצאות','Expenses')} ${fmt(t.o)}</span><span>${L('נטו','Net')} ${fmt(t.n)}</span></div>
@@ -102,7 +104,7 @@ home(){
   const y=inYear(),al=alerts(),cs=Object.keys(CATS).filter(c=>CATS[c].t==='out').map(c=>[c,sum(y.filter(t=>t.cat===c))]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]),mx=cs[0]?.[1]||1;
   const list=props().filter(p=>S.pid==='all'||p.id===S.pid);
   const r=io(y),op=io(y.filter(t=>!cat(t.cat).once)),k=ym(S.year,cm()),ls=list.filter(p=>lease(p,k)),ex=sum(ls.map(p=>({amount:lease(p,k).rent}))),gt=sum(ls.map(p=>({amount:got(p.id,k)}))),pc=ex?Math.min(100,Math.round(gt/ex*100)):0;
-  const rec=[...y].sort((a,b)=>b.ym.localeCompare(a.ym)||(b.day||0)-(a.day||0)).slice(0,5),qa=(a,i,t)=>`<button ${a}><i>${svg(i)}</i>${t}</button>`;
+  const rec=[...y].sort((a,b)=>em(b).localeCompare(em(a))||(b.day||0)-(a.day||0)).slice(0,5),qa=(a,i,t)=>`<button ${a}><i>${svg(i)}</i>${t}</button>`;
   return`<div class="grid">${soon()}${bkBar()}
   <div class="hero w7"><div><p>${L(`${r.n<0?'הפסד':'רווח'} נטו ב־${S.year}`,`Net ${r.n<0?'loss':'profit'} in ${S.year}`)}</p><span class="big">${fmt(r.n)}</span></div><div class="trio">${[[L('הכנסות','Income'),r.i],[L('הוצאות','Expenses'),r.o],[L('נטו שוטף','Operating net'),op.n]].map(x=>`<div><span>${x[0]}</span><b>${fmt(x[1])}</b></div>`).join('')}</div></div>
   <div class="card w5"><div class="head" style="margin:0"><h2>${L('שכר דירה,','Rent,')} ${M[cm()-1]}</h2><b>${pc}%</b></div>${ls.length?`<div class="bar" role="img" aria-label="${pc}%"><i style="width:${pc}%"></i></div><div class="tiles"><div><span>${L('התקבל','Received')}</span><b>${fmt(gt)}</b></div><div class="${ex-gt>1&&S.year<=now().y?'':'z'}"><span>${S.year>now().y?L('צפוי','Expected'):L('חסר','Still due')}</span><b>${fmt(Math.max(0,ex-gt))}</b></div></div><ul class="rows rent">${ls.map(p=>`<li><span class="av">${ini(lease(p,k).tenant||p.name)}</span><div class="t"><b>${esc(lease(p,k).tenant||L('ללא דייר','No tenant'))}</b><span class="sub">${esc(nm(p))} · ${fmt(got(p.id,k))} / ${fmt(lease(p,k).rent)}</span></div>${tag(stat(p,k))}</li>`).join('')}</ul>`:`<p class="sub">${L('אין דירה מושכרת בחודש הזה.','No unit is rented this month.')}</p>`}</div>
@@ -116,14 +118,14 @@ home(){
 },
 month(){
   if(!P.length)return empty();
-  const k=ym(S.year,S.m),r=io(T.filter(t=>t.ym===k&&(S.pid==='all'||t.pid===S.pid)));
+  const k=ym(S.year,S.m),r=io(T.filter(t=>em(t)===k&&(S.pid==='all'||t.pid===S.pid)));
   return`<section><div class="head"><h2>${mname(k)}</h2><div class="acts"><button class="soft" data-act="mstep" data-d="-1">${L('החודש הקודם','Previous month')}</button><button class="soft" data-act="mstep" data-d="1">${L('החודש הבא','Next month')}</button></div></div><div class="read"><span>${L('הכנסות','Income')} ${fmt(r.i)}</span><span>${L('הוצאות','Expenses')} ${fmt(r.o)}</span><span>${L('נטו','Net')} ${fmt(r.n)}</span></div></section>
   <div class="apts">${props().filter(p=>!p.archived&&(S.pid==='all'||p.id===S.pid)).map(p=>{
     const row=(n,d,b)=>`<li><div class="t"><b>${n}</b><span class="sub">${d}</span></div>${b}</li>`,rows=[],used=new Set;
     const g=got(p.id,k);T.forEach(t=>{if(t.pid===p.id&&rm(t)===k&&isRent(t)&&lease(p,k))used.add(t.id)});
     const l=lease(p,k);if(l){const left=Math.round((l.rent-g)*100)/100;rows.push(row(L('שכר דירה','Rent'),g?L(`התקבל ${fmt(g)} מתוך ${fmt(l.rent)}`,`Received ${fmt(g)} of ${fmt(l.rent)}`):`${L('צפוי','Expected')} ${fmt(l.rent)}`,left>1?`<div class="acts"><button data-act="quick" data-p="${esc(p.id)}" data-c="rent" data-a="${left}">${L('התקבל','Received')} ${fmt(left)}</button><button class="line" data-act="add" data-p="${esc(p.id)}" data-c="rent">${L('סכום אחר','Other amount')}</button></div>`:`<b>✓ ${L('התקבל','Received')}</b>`))}
-    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount||f.from&&k<f.from)continue;const x=T.filter(t=>t.pid===p.id&&t.ym===k&&t.cat===c);if(c==='mgmt'&&!lease(p,k)&&!x.length)continue;x.forEach(t=>used.add(t.id));rows.push(row(cat(c).n,x.length?`${L('נרשם','Recorded')} ${fmt(sum(x))}`:f.paidTo&&k<=f.paidTo?`${L('שולם מראש עד','Prepaid through')} ${mname(f.paidTo)}`:`${L('קבוע','Fixed')} ${fmt(f.amount)}${f.auto?`, ${L('נרשם לבד','recorded automatically')}`:''}`,x.length||f.paidTo&&k<=f.paidTo?`<b>✓ ${L('שולם','Paid')}</b>`:`<button data-act="quick" data-p="${esc(p.id)}" data-c="${c}" data-a="${f.amount}">${L('שולם','Paid')} ${fmt(f.amount)}</button>`))}
-    const rest=T.filter(t=>t.pid===p.id&&t.ym===k&&!used.has(t.id));
+    for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount||f.from&&k<f.from)continue;const x=T.filter(t=>t.pid===p.id&&em(t)===k&&t.cat===c);if(c==='mgmt'&&!lease(p,k)&&!x.length)continue;x.forEach(t=>used.add(t.id));rows.push(row(cat(c).n,x.length?`${L('נרשם','Recorded')} ${fmt(sum(x))}`:f.paidTo&&k<=f.paidTo?`${L('שולם מראש עד','Prepaid through')} ${mname(f.paidTo)}`:`${L('קבוע','Fixed')} ${fmt(f.amount)}${f.auto?`, ${L('נרשם לבד','recorded automatically')}`:''}`,x.length||f.paidTo&&k<=f.paidTo?`<b>✓ ${L('שולם','Paid')}</b>`:`<button data-act="quick" data-p="${esc(p.id)}" data-c="${c}" data-a="${f.amount}">${L('שולם','Paid')} ${fmt(f.amount)}</button>`))}
+    const rest=T.filter(t=>t.pid===p.id&&em(t)===k&&!used.has(t.id));
     return`<div class="apt"><div class="head" style="margin:0"><h3>${esc(nm(p))}</h3>${tag(stat(p,k))}</div><ul class="rows">${rows.join('')||`<li class="sub">${L('אין תשלומים קבועים לחודש זה','No fixed payments this month')}</li>`}</ul>${rest.length?`<p class="sub" style="margin-top:14px">${L('תנועות נוספות','Other entries')}</p><ul class="rows tx">${rest.map(tr).join('')}</ul>`:''}<p style="margin-top:14px"><button class="line" data-act="add" data-p="${esc(p.id)}" data-c="maint">${L('הוספת הוצאה אחרת','Add another expense')}</button></p></div>`}).join('')}</div>`;
 },
 tx(){
@@ -141,21 +143,21 @@ report(){
 }};
 function grid(skip=[]){
   const y=inYear().filter(t=>!skip.includes(t.cat)),line=(n,f)=>{const v=M.map((_,i)=>Math.round(f(ym(S.year,i+1))*100)/100);return[n,Math.round(v.reduce((a,b)=>a+b,0)*100)/100,...v]};
-  const part=t=>Object.keys(CATS).filter(c=>CATS[c].t===t&&y.some(x=>x.cat===c)).map(c=>line(cat(c).n,k=>sum(y.filter(x=>x.cat===c&&x.ym===k)))),tot=(n,f)=>Object.assign(line(n,k=>io(y.filter(x=>x.ym===k))[f]),{sum:1});
+  const part=t=>Object.keys(CATS).filter(c=>CATS[c].t===t&&y.some(x=>x.cat===c)).map(c=>line(cat(c).n,k=>sum(y.filter(x=>x.cat===c&&em(x)===k)))),tot=(n,f)=>Object.assign(line(n,k=>io(y.filter(x=>em(x)===k))[f]),{sum:1});
   return[[L('קטגוריה','Category'),L('סה״כ','Total'),...M],...part('in'),tot(L('סה״כ הכנסות','Total income'),'i'),...part('out'),tot(L('סה״כ הוצאות','Total expenses'),'o'),tot(L('נטו','Net'),'n')];
 }
-const tr=t=>`<li><button data-act="edit" data-id="${esc(t.id)}">${ci(t.cat)}<span class="t"><span>${esc(note(t)||cat(t.cat).n)}</span><span class="sub" style="display:block">${S.pid==='all'?esc(pn(t.pid))+' · ':''}${cat(t.cat).n}${t.day?` · ${L(`${t.day}/${+t.ym.slice(5)}`,`${+t.ym.slice(5)}/${t.day}`)}`:''}${t.fm?` · ${L('עבור','for')} ${mname(t.fm)}`:''}</span></span>${filesOf(t.id).length?`<span class="clip" title="${L('יש קבלה','Has a receipt')}">${svg(CLIP)}</span>`:''}<span class="n">${cat(t.cat).t==='in'?'+':'−'}$${t.amount.toLocaleString('en-US',{minimumFractionDigits:2})}</span></button></li>`;
+const tr=t=>`<li><button data-act="edit" data-id="${esc(t.id)}">${ci(t.cat)}<span class="t"><span>${esc(note(t)||cat(t.cat).n)}</span><span class="sub" style="display:block">${S.pid==='all'?esc(pn(t.pid))+' · ':''}${cat(t.cat).n}${t.day?` · ${L(`${t.day}/${+t.ym.slice(5)}`,`${+t.ym.slice(5)}/${t.day}`)}${em(t).slice(0,4)!==t.ym.slice(0,4)?'/'+t.ym.slice(0,4):''}`:''}${t.fm?` · ${L('עבור','for')} ${mname(t.fm)}`:''}</span></span>${filesOf(t.id).length?`<span class="clip" title="${L('יש קבלה','Has a receipt')}">${svg(CLIP)}</span>`:''}<span class="n">${cat(t.cat).t==='in'?'+':'−'}$${t.amount.toLocaleString('en-US',{minimumFractionDigits:2})}</span></button></li>`;
 function txl(){
   const q=S.q.trim().toLowerCase(),a=inYear().filter(t=>(!S.ft||(S.ft==='no'?cat(t.cat).t==='out'&&!filesOf(t.id).length:cat(t.cat).t===S.ft))&&(!S.fc||t.cat===S.fc)&&(!q||`${t.note} ${t.noteEn||''} ${cat(t.cat).n} ${t.amount} ${pn(t.pid)}`.toLowerCase().includes(q)));
   if(!a.length)return`<div class="empty"><p>${inYear().length?L('אין תנועות שמתאימות לסינון.','No entries match the filter.'):`${L('עדיין אין תנועות ב־','No entries yet in ')}${S.year}.`}</p><button data-act="add">${L('הוספת תנועה','Add entry')}</button></div>`;
-  return[...new Set(a.map(t=>t.ym))].sort().reverse().map(k=>{const x=a.filter(t=>t.ym===k).sort((p,q)=>(q.day||0)-(p.day||0));return`<div class="card"><div class="mh"><b>${mname(k)}</b><span>${L('נטו','Net')} ${fmt(io(x).n)}</span></div><ul class="rows tx">${x.map(tr).join('')}</ul></div>`}).join('');
+  return[...new Set(a.map(em))].sort().reverse().map(k=>{const x=a.filter(t=>em(t)===k).sort((p,q)=>(q.day||0)-(p.day||0));return`<div class="card"><div class="mh"><b>${mname(k)}</b><span>${L('נטו','Net')} ${fmt(io(x).n)}</span></div><ul class="rows tx">${x.map(tr).join('')}</ul></div>`}).join('');
 }
 const empty=()=>`<div class="empty"><h2>${L('מתחילים בדירה הראשונה','Start with your first unit')}</h2><p>${L('מוסיפים דירה, שכר דירה ותשלומים קבועים, ומשם כל חודש נרשם בכמה לחיצות.','Add a unit, its rent and fixed payments. After that, each month takes a few taps.')}</p><button data-act="prop">${L('הוספת דירה','Add unit')}</button></div>`;
 
 function render(){
   const de=document.documentElement;de.lang=S.lang;de.dir=L('rtl','ltr');M=L(MH,ME);$('ttl').textContent=L('ניהול דירות','Property manager');$('lang').textContent=L('English','עברית');$('lang').lang=L('en','he');$('nav').ariaLabel=L('ניווט','Navigation');
   $('yprev').textContent=L('›','‹');$('ynext').textContent=L('‹','›');$('yprev').ariaLabel=L('שנה קודמת','Previous year');$('ynext').ariaLabel=L('שנה הבאה','Next year');
-  const n=now(),ys=T.map(t=>+t.ym.slice(0,4)),lo=Math.min(n.y,...ys),hi=Math.max(n.y+1,...ys);
+  const n=now(),ys=T.map(t=>+em(t).slice(0,4)),lo=Math.min(n.y,...ys),hi=Math.max(n.y+1,...ys);
   $('yr').textContent=S.year;$('yprev').disabled=S.year<=lo;$('ynext').disabled=S.year>=hi;
   if(ready&&S.pid!=='all'&&!P.some(p=>p.id===S.pid))S.pid='all';
   const ps=props();$('chips').innerHTML=ps.length>1?[{id:'all',name:'כל הדירות',nameEn:'All units'},...ps].map(p=>`<button data-act="pid" data-id="${esc(p.id)}" aria-pressed="${S.pid===p.id}">${esc(nm(p))}</button>`).join(''):'';
@@ -183,7 +185,7 @@ function openTx(t,vals){
   <label>${L('סכום בדולר','Amount in USD')}<input class="amount" name="amount" id="f-amount" inputmode="decimal" autocomplete="off" value="${t.amount??''}" placeholder="0.00"></label>
   <div class="g2"><label>${L('דירה','Unit')}<select name="pid" id="f-pid">${opt(P.filter(p=>!p.archived||p.id===pid).map(p=>[p.id,nm(p)]),pid)}</select></label><label>${L('קטגוריה','Category')}<select name="cat" id="f-cat">${catopt(type,t.cat)}</select></label></div>
   <div class="g3"><label>${L('חודש','Month')}<select name="m" id="f-m">${opt(M.map((x,i)=>[i+1,x]),m)}</select></label><label>${L('שנה','Year')}<select name="y" id="f-y">${opt(years(),t.ym?t.ym.slice(0,4):S.year)}</select></label><label>${L('יום (רשות)','Day (optional)')}<input name="day" id="f-day" inputmode="numeric" value="${t.day||''}"></label></div>
-  <label id="f-fmw" ${isRent({cat:t.cat||(type==='in'?'rent':'')})?'':'hidden'}>${L('שכר דירה עבור חודש','Rent for month')}<select name="fm" id="f-fm">${opt([['',L('אותו חודש שבו שולם','Same month it was paid')],...fms(t.ym?+t.ym.slice(0,4):S.year,t.fm)],t.fm||'')}</select></label><label>${L('הערה או ספק','Note or vendor')}<input name="note" id="f-note" value="${esc(t.note)}"></label><label>${L('הערה באנגלית (רשות)','Note in English (optional)')}<input name="noteEn" id="f-noteEn" dir="ltr" value="${esc(t.noteEn)}"></label><fieldset><legend>${L('חשבונית או קבלה','Invoice or receipt')}</legend><div id="fx">${filesUI()}</div></fieldset>${t.check?`<p class="err">${L('לבדיקה','To review')}: ${esc(L(t.check,t.checkEn||t.check))}. ${L('שמירה תסמן כמאושר.','Saving marks it as approved.')}</p>`:''}<p class="err" id="ferr" hidden></p>
+  <label>${L('עבור חודש (אם שולם באיחור או מראש)','For month (if paid late or early)')}<select name="fm" id="f-fm">${opt([['',L('אותו חודש שבו שולם','Same month it was paid')],...fms(t.ym?+t.ym.slice(0,4):S.year,t.fm)],t.fm||'')}</select></label><label>${L('הערה או ספק','Note or vendor')}<input name="note" id="f-note" value="${esc(t.note)}"></label><label>${L('הערה באנגלית (רשות)','Note in English (optional)')}<input name="noteEn" id="f-noteEn" dir="ltr" value="${esc(t.noteEn)}"></label><fieldset><legend>${L('חשבונית או קבלה','Invoice or receipt')}</legend><div id="fx">${filesUI()}</div></fieldset>${t.check?`<p class="err">${L('לבדיקה','To review')}: ${esc(L(t.check,t.checkEn||t.check))}. ${L('שמירה תסמן כמאושר.','Saving marks it as approved.')}</p>`:''}<p class="err" id="ferr" hidden></p>
   <div class="acts"><button>${L('שמירה','Save')}</button><button type="button" class="line" data-act="close">${L('ביטול','Cancel')}</button>${t.id?`<button type="button" class="bad" data-act="deltx" data-id="${esc(t.id)}">${L('מחיקה','Delete')}</button>`:''}</div></form>`;fillForm(vals);if(!t.id)$('f-amount').focus();
 }
 // ---------- חשבוניות וקבלות ----------
@@ -222,7 +224,6 @@ async function openFile(f){
 }
 const yearFiles=()=>T.filter(t=>t.ym.slice(0,4)===String(S.year)).sort((a,b)=>a.ym.localeCompare(b.ym)||(a.day||0)-(b.day||0)).flatMap(t=>filesOf(t.id).map((f,i)=>({f,name:`${t.ym}${t.day?'-'+String(t.day).padStart(2,'0'):''}_${pn(t.pid)}_${inLang('en',()=>cat(t.cat).n)}_${t.amount}_${i+1}`.replace(/[\\/:*?"<>|&\s]+/g,'-')+(f.type==='application/pdf'?'.pdf':'.jpg')})));
 const fms=(y,v)=>{const a=[];for(let i=-6;i<15;i++){const d=new Date(y,i,1);a.push(ym(d.getFullYear(),d.getMonth()+1))}if(v&&!a.includes(v))a.unshift(v);return a.map(k=>[k,mname(k)])};
-const fmw=()=>{if($('f-fmw'))$('f-fmw').hidden=!isRent({cat:$('f-cat').value})};
 const catopt=(t,v)=>opt(Object.entries(CATS).filter(([,c])=>c.t===t).map(([k,c])=>[k,c.n]),v);
 function openProp(p={},vals){
   form={kind:'prop',id:p.id||null,seed:p};const has=p.id&&T.some(t=>t.pid===p.id);
@@ -256,7 +257,7 @@ async function saveSwap(v,id,p){
     x.past=[{tenant:p.tenant||'',rent:p.rent,leaseStart:p.leaseStart,leaseEnd:le,...(p.dep?{dep:p.dep}:{})},...(p.past||[])];delete x.dep;Object.assign(x,{tenant:name,rent,leaseStart:ls,leaseEnd:''})}
   await save('properties',id,x);$('dlg').close();toast(L('פרטי הדירה נשמרו','Unit details saved'));
 }
-function fillForm(v){const f=$('dlg').firstElementChild;if(v)for(const[k,x]of Object.entries(v))if(f.elements[k]){const e=f.elements[k];e.type==='checkbox'?e.checked=!!x:e.value=x}if($('f-fmw'))fmw();if(!$('dlg').open)$('dlg').showModal()}
+function fillForm(v){const f=$('dlg').firstElementChild;if(v)for(const[k,x]of Object.entries(v))if(f.elements[k]){const e=f.elements[k];e.type==='checkbox'?e.checked=!!x:e.value=x}if(!$('dlg').open)$('dlg').showModal()}
 const vals=()=>Object.fromEntries(new FormData($('dlg').firstElementChild));
 const ferr=m=>{$('ferr').textContent=m;$('ferr').hidden=false};
 $('dlg').addEventListener('close',()=>{if($('dlg').open)return;form=null;$('dlg').innerHTML=''});
@@ -266,7 +267,7 @@ $('dlg').addEventListener('submit',async e=>{
   try{
     if(kind==='tx'){
       const a=num(v.amount),d=v.day?+v.day:null;if(!a)return ferr(L('צריך סכום גדול מאפס','Enter an amount above zero'));if(d!=null&&!(d>=1&&d<=new Date(+v.y,+v.m,0).getDate()))return ferr(L('היום לא קיים בחודש הזה','That day does not exist in this month'));
-      const x={pid:v.pid,ym:ym(v.y,v.m),cat:v.cat,amount:a,note:v.note.trim()};if(d)x.day=d;if(isRent(x)&&v.fm&&v.fm!==x.ym)x.fm=v.fm;if(v.noteEn.trim())x.noteEn=v.noteEn.trim();if(fm.wait)return ferr(L('הקובץ עוד נטען, נסה שוב בעוד רגע','The file is still loading, try again in a moment'));fm.id=await save('tx',id,x);const sb=e.submitter,st=sb?.textContent;try{if(sb&&fm.add.length){sb.disabled=true;sb.textContent=L('שומר…','Saving…')}await saveFiles(fm.id,fm)}catch(e){console.error(e);if(sb){sb.disabled=false;sb.textContent=st}fxRender();return ferr(L('התנועה נשמרה, אבל הקובץ לא. לחץ שמירה כדי לנסות שוב.','The entry was saved, but the file was not. Press Save to try again.'))}if(seed.gm)gmDone(seed.gm);if(seed.plan){const p=P.find(p=>p.plan?.some(i=>i.id===seed.plan));if(p)await setPlan(p,p.plan.filter(i=>i.id!==seed.plan))}$('dlg').close();toast(+v.y===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${v.y}`);if(seed.gm)scanList();
+      const x={pid:v.pid,ym:ym(v.y,v.m),cat:v.cat,amount:a,note:v.note.trim()};if(d)x.day=d;if(v.fm&&v.fm!==x.ym)x.fm=v.fm;if(v.noteEn.trim())x.noteEn=v.noteEn.trim();if(fm.wait)return ferr(L('הקובץ עוד נטען, נסה שוב בעוד רגע','The file is still loading, try again in a moment'));fm.id=await save('tx',id,x);const sb=e.submitter,st=sb?.textContent;try{if(sb&&fm.add.length){sb.disabled=true;sb.textContent=L('שומר…','Saving…')}await saveFiles(fm.id,fm)}catch(e){console.error(e);if(sb){sb.disabled=false;sb.textContent=st}fxRender();return ferr(L('התנועה נשמרה, אבל הקובץ לא. לחץ שמירה כדי לנסות שוב.','The entry was saved, but the file was not. Press Save to try again.'))}if(seed.gm)gmDone(seed.gm);if(seed.plan){const p=P.find(p=>p.plan?.some(i=>i.id===seed.plan));if(p)await setPlan(p,p.plan.filter(i=>i.id!==seed.plan))}$('dlg').close();toast(+em(x).slice(0,4)===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${em(x).slice(0,4)}`);if(seed.gm)scanList();
     }else if(kind==='plan'){await savePlan(v,id,seed);
     }else if(kind==='dep'){await saveDep(v,id,seed);
     }else if(kind==='scan'){await runScan(v);
@@ -307,7 +308,7 @@ function cpaData(){
   const a=`${S.year}-01`,b=`${S.year}-12`,leases=us.flatMap(p=>[...(p.past||[])].reverse().concat(p).filter(l=>l.leaseStart&&l.leaseStart<=b&&(!l.leaseEnd||l.leaseEnd>=a)).map(l=>[nm(p),p.address||'',l.tenant||'',l.leaseStart,l.leaseEnd||'',l.rent||0]));
   return{y,us,rows,leases};
 }
-const CPAT=()=>({title:`${L('דוח שכירות לרואה חשבון','Rental report for accountant')} ${S.year}`,basis:L('בדולרים. כל סכום רשום לפי המועד שבו הכסף נכנס או יצא, ולא לפי החודש שעבורו שולם. הסיווג לצורכי מס הוא של רואה החשבון.','In US dollars, on a cash basis: every amount is listed by the date it was received or paid. Tax treatment is for the accountant to decide.'),sum:L('סיכום שנתי לפי דירה','Annual summary by unit'),tot:L('סה״כ','Total'),item:L('סעיף','Item'),ls:L('דירות ושכירויות','Units and leases'),lh:[L('דירה','Unit'),L('כתובת','Address'),L('דייר','Tenant'),L('מחודש','From'),L('עד חודש','To'),L('שכר דירה לחודש','Monthly rent')],en:L('פירוט תנועות','All entries'),eh:[L('תאריך','Date'),L('דירה','Unit'),L('סוג','Type'),L('קטגוריה','Category'),L('עבור חודש','For month'),L('הערה או ספק','Note or vendor'),L('סכום','Amount')],i:L('הכנסה','Income'),o:L('הוצאה','Expense')});
+const CPAT=()=>({title:`${L('דוח שכירות לרואה חשבון','Rental report for accountant')} ${S.year}`,basis:L('בדולרים. כל סכום רשום לפי המועד שבו הכסף נכנס או יצא, ולא לפי החודש שעבורו שולם, לכן ייתכנו הבדלים מהסיכום באתר. הסיווג לצורכי מס הוא של רואה החשבון.','In US dollars, on a cash basis: every amount is listed by the date it was received or paid, so totals may differ from the app. Tax treatment is for the accountant to decide.'),sum:L('סיכום שנתי לפי דירה','Annual summary by unit'),tot:L('סה״כ','Total'),item:L('סעיף','Item'),ls:L('דירות ושכירויות','Units and leases'),lh:[L('דירה','Unit'),L('כתובת','Address'),L('דייר','Tenant'),L('מחודש','From'),L('עד חודש','To'),L('שכר דירה לחודש','Monthly rent')],en:L('פירוט תנועות','All entries'),eh:[L('תאריך','Date'),L('דירה','Unit'),L('סוג','Type'),L('קטגוריה','Category'),L('עבור חודש','For month'),L('הערה או ספק','Note or vendor'),L('סכום','Amount')],i:L('הכנסה','Income'),o:L('הוצאה','Expense')});
 const money=v=>v?(v<0?'−':'')+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'0.00';
 function cpaHtml(){
   const d=cpaData(),t=CPAT(),n=now(),th=a=>`<thead><tr>${a.map(([h,e])=>`<th${e?' class="a"':''}>${esc(h)}</th>`).join('')}</tr></thead>`;
@@ -396,17 +397,19 @@ async function autoRun(){
   if(autoBusy||!col||!navigator.onLine)return;const n=now(),k0=thisM(),b=db.batch(),names=[];let any=false;
   for(const p of P){if(p.archived)continue;const up={};
     for(const c of FIXED){const f=p.fixed?.[c];if(!f?.auto||!f.amount)continue;const to=n.d>=(f.day||1)?k0:addM(k0,-1);let last=f.last||addM(k0,-1);if(last>=to)continue;
-      for(let k=addM(last,1);k<=to;k=addM(k,1)){last=k;if(f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!lease(p,k)||T.some(t=>t.pid===p.id&&t.ym===k&&t.cat===c))continue;const x={pid:p.id,ym:k,cat:c,amount:f.amount,note:''};if(f.day)x.day=f.day;b.set(col.tx.doc(`auto-${p.id}-${c}-${k}`),x);names.push(`${cat(c).n}, ${nm(p)}`)}
+      for(let k=addM(last,1);k<=to;k=addM(k,1)){last=k;if(f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!lease(p,k)||T.some(t=>t.pid===p.id&&em(t)===k&&t.cat===c))continue;const x={pid:p.id,ym:k,cat:c,amount:f.amount,note:''};if(f.day)x.day=f.day;b.set(col.tx.doc(`auto-${p.id}-${c}-${k}`),x);names.push(`${cat(c).n}, ${nm(p)}`)}
       up[c]={last}}
     if(Object.keys(up).length){any=true;b.set(col.properties.doc(p.id),{fixed:up},{merge:true})}}
   if(!any)return;autoBusy=true;try{await b.commit();if(names.length)toast(`${L('נרשם אוטומטית','Recorded automatically')}: ${names.length>2?L(`${names.length} תשלומים`,`${names.length} payments`):names.join('; ')}`)}catch(e){console.error(e)}finally{autoBusy=false}
 }
 // ---------- תחזית לשנה ----------
+// ארנונה בארה״ב משולמת עד מרץ על השנה הקודמת
+const forM=i=>i.cat==='tax'&&i.ym.length>4&&+i.ym.slice(5)<=6?`${i.ym.slice(0,4)-1}-12`:'';
 function fore(p){
   const n=now(),y=S.year,from=y>n.y?1:n.m,a=inYear(p.id),o={now:io(a).n,rent:0,fix:0,plan:0,un:0,debt:0};
   for(let m=1;m<=12;m++){const k=ym(y,m),l=lease(p,k);if(l){const left=Math.max(0,l.rent-got(p.id,k));if(m>=from)o.rent+=left;else o.debt+=left}
-    if(m>=from)for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount||f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!l||a.some(t=>t.ym===k&&t.cat===c))continue;o.fix-=f.amount}}
-  for(const i of p.plan||[]){const iy=+i.ym.slice(0,4);if(iy===y||y===n.y&&iy<y){if(i.amount)o.plan-=i.amount;else o.un++}}
+    if(m>=from)for(const c of FIXED){const f=p.fixed?.[c];if(!f?.amount||f.from&&k<f.from||f.paidTo&&k<=f.paidTo||c==='mgmt'&&!l||a.some(t=>em(t)===k&&t.cat===c))continue;o.fix-=f.amount}}
+  for(const i of p.plan||[]){const iy=+(forM(i)||i.ym).slice(0,4);if(iy===y||y===n.y&&!forM(i)&&iy<y){if(i.amount)o.plan-=i.amount;else o.un++}}
   o.end=r2(o.now+o.rent+o.fix+o.plan);o.v=p.value||0;const l=lease(p,ym(y,from))||p;o.empty=l.rent?l.rent-(p.fixed?.mgmt?.amount||0):0;return o;
 }
 function forecast(){
@@ -416,9 +419,9 @@ function forecast(){
 }
 // ---------- השוואה בין שנים ----------
 function compare(){
-  const ps=P.filter(p=>S.pid==='all'||p.id===S.pid),ids=new Set(ps.map(p=>p.id)),n=now(),all=T.filter(t=>ids.has(t.pid)),ys=[...new Set(all.map(t=>+t.ym.slice(0,4)))].filter(y=>y<=n.y).sort((a,b)=>a-b).slice(-5);if(ys.length<2)return'';
-  const v=ps.reduce((s,p)=>s+(p.value||0),0),val=ps.every(p=>p.value),mk=(h,a,c='',y=1)=>{const r=io(a),o=io(a.filter(t=>!cat(t.cat).once));return`<tr class="${c}"><th>${h}</th><td>${fmt(r.i)}</td><td>${fmt(r.o)}</td><td>${fmt(o.n)}</td><td><b>${fmt(r.n)}</b></td><td>${val&&y?`<b>${pct(r.n,v)}</b>`:''}</td></tr>`},of=y=>all.filter(t=>t.ym.startsWith(y+'-')),part=ys.at(-1)===n.y&&n.m<12,pv=ys.at(-2);
-  return`<section class="card" style="padding:18px;margin-bottom:16px"><h2>${L('השוואה בין שנים','Year by year')}</h2><p class="sub">${L('התשואה בכל השנים מחושבת לפי שווי הדירה היום.','Yield in every year uses the current unit value.')}</p><div class="scroll" tabindex="0"><table><thead><tr>${['',L('הכנסות','Income'),L('הוצאות','Expenses'),L('נטו שוטף','Operating net'),L('נטו סופי','Final net'),L('תשואה','Yield')].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${ys.map(y=>(part&&y===n.y?mk(L(`${pv}, עד ${M[n.m-1]}`,`${pv}, through ${M[n.m-1]}`),of(pv).filter(t=>+t.ym.slice(5)<=n.m),'',0):'')+mk(y+(part&&y===n.y?L(' עד עכשיו',' so far'):''),of(y),y===ys.at(-1)?'sum':'')).join('')}</tbody></table></div></section>`;
+  const ps=P.filter(p=>S.pid==='all'||p.id===S.pid),ids=new Set(ps.map(p=>p.id)),n=now(),all=T.filter(t=>ids.has(t.pid)),ys=[...new Set(all.filter(isRent).map(t=>+t.ym.slice(0,4)))].filter(y=>y<=n.y).sort((a,b)=>a-b).slice(-5);if(ys.length<2)return'';
+  const v=ps.reduce((s,p)=>s+(p.value||0),0),val=ps.every(p=>p.value),mk=(h,a,c='',y=1)=>{const r=io(a),o=io(a.filter(t=>!cat(t.cat).once));return`<tr class="${c}"><th>${h}</th><td>${fmt(r.i)}</td><td>${fmt(r.o)}</td><td>${fmt(o.n)}</td><td><b>${fmt(r.n)}</b></td><td>${val&&y?`<b>${pct(r.n,v)}</b>`:''}</td></tr>`},of=y=>all.filter(t=>em(t).startsWith(y+'-')),part=ys.at(-1)===n.y&&n.m<12,pv=ys.at(-2);
+  return`<section class="card" style="padding:18px;margin-bottom:16px"><h2>${L('השוואה בין שנים','Year by year')}</h2><p class="sub">${L('התשואה בכל השנים מחושבת לפי שווי הדירה היום.','Yield in every year uses the current unit value.')}</p><div class="scroll" tabindex="0"><table><thead><tr>${['',L('הכנסות','Income'),L('הוצאות','Expenses'),L('נטו שוטף','Operating net'),L('נטו סופי','Final net'),L('תשואה','Yield')].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${ys.map(y=>(part&&y===n.y?mk(L(`${pv}, עד ${M[n.m-1]}`,`${pv}, through ${M[n.m-1]}`),of(pv).filter(t=>+em(t).slice(5)<=n.m),'',0):'')+mk(y+(part&&y===n.y?L(' עד עכשיו',' so far'):''),of(y),y===ys.at(-1)?'sum':'')).join('')}</tbody></table></div></section>`;
 }
 // ---------- גיבוי ----------
 // meta/app = {backup,snooze,gm,words}. אם הכללים באתר עוד לא מתירים את זה, נשמר רק במכשיר
@@ -515,11 +518,11 @@ view:d=>go(d.v),year:d=>{S.year+=+d.d;S.sel=null;render()},pid:d=>{S.pid=d.id;ke
 mode:d=>{S.all=!!d.v;render()},sel:d=>{S.sel=S.sel===+d.i?null:+d.i;render()},
 mstep:d=>{let m=S.m+ +d.d;if(m<1){if($('yprev').disabled)return;m=12;S.year--}if(m>12){if($('ynext').disabled)return;m=1;S.year++}S.m=m;render()},gomonth:d=>{S.m=+d.m;go('month')},
 add:d=>openTx({pid:d.p,cat:d.c}),edit:d=>{const t=T.find(t=>t.id===d.id);t&&openTx(t)},prop:d=>openProp(P.find(p=>p.id===d.id)),close:()=>$('dlg').close(),
-ftype:d=>{$('f-type').value=d.v;$('f-cat').innerHTML=catopt(d.v,d.v==='out'?'maint':'rent');fmw();for(const b of $('dlg').querySelectorAll('.seg button'))b.setAttribute('aria-pressed',b.dataset.v===d.v)},
+ftype:d=>{$('f-type').value=d.v;$('f-cat').innerHTML=catopt(d.v,d.v==='out'?'maint':'rent');for(const b of $('dlg').querySelectorAll('.seg button'))b.setAttribute('aria-pressed',b.dataset.v===d.v)},
 async quick(d){const k=ym(S.year,S.m),c=ym(now().y,now().m),x={pid:d.p,ym:k,cat:d.c,amount:+d.a,note:''};if(d.c==='rent'&&k>c){x.ym=c;x.fm=k}const id=await save('tx',null,x);toast(L('נרשם','Recorded'),()=>del('tx',id).catch(fail))},
 plan(d){openPlan(d)},
 toplan(){$('plan')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},
-planpay(d){const i=P.find(p=>p.id===d.p).plan.find(i=>i.id===d.id),n=now();openTx({pid:d.p,cat:i.cat,amount:i.amount||undefined,note:i.note||'',noteEn:i.noteEn||'',ym:ym(n.y,n.m),day:n.d,plan:i.id})},
+planpay(d){const i=P.find(p=>p.id===d.p).plan.find(i=>i.id===d.id),n=now();openTx({pid:d.p,cat:i.cat,amount:i.amount||undefined,note:i.note||'',noteEn:i.noteEn||'',ym:ym(n.y,n.m),fm:forM(i)>ym(n.y,n.m)?'':forM(i),day:n.d,plan:i.id})},
 async delplan(d){const p=P.find(p=>p.id===d.p),o=p.plan;await setPlan(p,o.filter(i=>i.id!==d.id));$('dlg').close();toast(L('נמחק','Deleted'),()=>setPlan(P.find(x=>x.id===p.id),o).catch(fail))},
 swap(d){openSwap(P.find(p=>p.id===d.id))},
 async fill(d){const ids=[],a=P.find(p=>p.id===d.p).fixed[d.c].amount;for(const m of d.ms.split(','))ids.push(await save('tx',null,{pid:d.p,ym:ym(S.year,+m),cat:d.c,amount:a,note:''}));toast(L(`נרשמו ${ids.length} תשלומים`,`${ids.length} payments recorded`),async()=>{try{for(const i of ids)await del('tx',i)}catch(e){fail(e)}})},
@@ -536,7 +539,7 @@ async cpazip(){const a=yearFiles();toast(L('מכין את הקובץ…','Prepar
 async send(){try{await dl.save({filename:`rentals-${S.pid==='all'?'all':pn(S.pid).replace(/[^\w\u0590-\u05ff]+/g,'-')}-${S.year}-${S.lang}.html`,data:new Blob([sendDoc()],{type:'text/html'})})}catch(e){if(!/declin|cancel|denied/i.test(e?.code||''))toast(L('ההורדה לא הושלמה','The download did not finish'))}},
 async copy(){try{await navigator.clipboard.writeText(csv('\t'));toast(L('הועתק. אפשר להדביק באקסל','Copied. You can paste it into Excel'))}catch{toast(L('ההעתקה נחסמה בדפדפן','The browser blocked copying'))}}};
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const r=A[b.dataset.act](b.dataset);if(r?.then){b.disabled=true;try{await r}catch(x){x&&fail(x)}finally{b.disabled=false}}});
-document.addEventListener('input',e=>{const i=e.target.id;if(i==='f-file'){addFiles([...e.target.files]);e.target.value=''}else if(i==='f-cat')fmw();else if(i==='priv')S.priv=e.target.checked;else if(i==='q'||i==='ft'||i==='fc'){S[i]=e.target.value;$('txl').innerHTML=txl()}});
+document.addEventListener('input',e=>{const i=e.target.id;if(i==='f-file'){addFiles([...e.target.files]);e.target.value=''}else if(i==='priv')S.priv=e.target.checked;else if(i==='q'||i==='ft'||i==='fc'){S[i]=e.target.value;$('txl').innerHTML=txl()}});
 addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(V[v]&&v!==S.view)go(v)});
 
 let off=[],user=null;

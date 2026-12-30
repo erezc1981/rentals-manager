@@ -1,5 +1,5 @@
 // פתיחה גם בלי קליטה: קודם רשת, ובלי רשת העותק השמור. הנתונים עצמם נשמרים ע"י Firestore
-const CACHE = 'rentals-v11';
+const CACHE = 'rentals-v12';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'privacy.html', 'icon-192.png', 'lib/firebase-app-compat.js', 'lib/firebase-auth-compat.js', 'lib/firebase-firestore-compat.js', 'lib/heebo-hebrew-wght-normal.woff2', 'lib/heebo-latin-wght-normal.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('rentals-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
