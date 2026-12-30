@@ -17,6 +17,14 @@ service cloud.firestore {
         && request.resource.data.amount is number
         && request.resource.data.get('note', '').size() <= 2000;
     }
+    // תאריך הגיבוי האחרון, ומיילים שכבר טופלו בסריקה
+    match /users/{uid}/meta/app {
+      allow read, delete: if mine(uid);
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['backup','snooze','gm','words'])
+        && request.resource.data.get('gm', []).size() <= 500
+        && request.resource.data.get('words', '').size() <= 300;
+    }
     // חשבוניות וקבלות: פרטי הקובץ, והתוכן בחלקים
     match /users/{uid}/files/{id} {
       allow read, delete: if mine(uid);
