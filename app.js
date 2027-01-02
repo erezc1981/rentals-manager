@@ -270,14 +270,14 @@ async function saveSwap(v,id,p){
 function fillForm(v){const f=$('dlg').firstElementChild;if(v)for(const[k,x]of Object.entries(v))if(f.elements[k]){const e=f.elements[k];e.type==='checkbox'?e.checked=!!x:e.value=x}if(!$('dlg').open)$('dlg').showModal()}
 const vals=()=>Object.fromEntries(new FormData($('dlg').firstElementChild));
 const ferr=m=>{$('ferr').textContent=m;$('ferr').hidden=false};
-$('dlg').addEventListener('close',()=>{if($('dlg').open)return;form=null;$('dlg').innerHTML=''});
+$('dlg').addEventListener('close',()=>{if($('dlg').open)return;const back=form?.seed?.back;form=null;$('dlg').innerHTML='';if(back&&user)openIn()});
 let busy=false;
 $('dlg').addEventListener('submit',async e=>{
   e.preventDefault();if(busy||!form)return;const v=vals(),fm=form,{kind,id,seed}=form;busy=true;
   try{
     if(kind==='tx'){
       const a=num(v.amount),d=v.day?+v.day:null;if(!a)return ferr(L('צריך סכום גדול מאפס','Enter an amount above zero'));if(d!=null&&!(d>=1&&d<=new Date(+v.y,+v.m,0).getDate()))return ferr(L('היום לא קיים בחודש הזה','That day does not exist in this month'));
-      const x={pid:v.pid,ym:ym(v.y,v.m),cat:v.cat,amount:a,note:v.note.trim()};if(d)x.day=d;if(v.fm&&v.fm!==x.ym)x.fm=v.fm;if(v.noteEn.trim())x.noteEn=v.noteEn.trim();if(fm.wait)return ferr(L('הקובץ עוד נטען, נסה שוב בעוד רגע','The file is still loading, try again in a moment'));fm.id=await save('tx',id,x);const sb=e.submitter,st=sb?.textContent;try{if(sb&&fm.add.length){sb.disabled=true;sb.textContent=L('שומר…','Saving…')}await saveFiles(fm.id,fm)}catch(e){console.error(e);if(sb){sb.disabled=false;sb.textContent=st}fxRender();return ferr(L('התנועה נשמרה, אבל הקובץ לא. לחץ שמירה כדי לנסות שוב.','The entry was saved, but the file was not. Press Save to try again.'))}if(seed.gm)gmDone(seed.gm);if(seed.plan){const p=P.find(p=>p.plan?.some(i=>i.id===seed.plan));if(p)await setPlan(p,p.plan.filter(i=>i.id!==seed.plan))}$('dlg').close();toast(+em(x).slice(0,4)===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${em(x).slice(0,4)}`);if(seed.gm)scanList();
+      const x={pid:v.pid,ym:ym(v.y,v.m),cat:v.cat,amount:a,note:v.note.trim()};if(d)x.day=d;if(v.fm&&v.fm!==x.ym)x.fm=v.fm;if(v.noteEn.trim())x.noteEn=v.noteEn.trim();if(fm.wait)return ferr(L('הקובץ עוד נטען, נסה שוב בעוד רגע','The file is still loading, try again in a moment'));fm.id=await save('tx',id||(seed.back?'gm-'+seed.gm:null),x);const sb=e.submitter,st=sb?.textContent;try{if(sb&&fm.add.length){sb.disabled=true;sb.textContent=L('שומר…','Saving…')}await saveFiles(fm.id,fm)}catch(e){console.error(e);if(sb){sb.disabled=false;sb.textContent=st}fxRender();return ferr(L('התנועה נשמרה, אבל הקובץ לא. לחץ שמירה כדי לנסות שוב.','The entry was saved, but the file was not. Press Save to try again.'))}if(seed.gm)gmDone(seed.gm);if(seed.plan){const p=P.find(p=>p.plan?.some(i=>i.id===seed.plan));if(p)await setPlan(p,p.plan.filter(i=>i.id!==seed.plan))}$('dlg').close();toast(+em(x).slice(0,4)===S.year?L('נשמר','Saved'):`${L('נשמר בשנת','Saved in')} ${em(x).slice(0,4)}`);if(seed.gm)seed.back?openIn():scanList();
     }else if(kind==='plan'){await savePlan(v,id,seed);
     }else if(kind==='dep'){await saveDep(v,id,seed);
     }else if(kind==='scan'){await runScan(v);
@@ -524,6 +524,35 @@ async function gmAdd(id){
   try{await gmTok();const fs=[];for(const a of m.att){const r=await gmGet(`${GAPI}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(a.id)}`);fs.push(new File([b64(r.data)],a.name,{type:a.type}))}if(form===fm)await addFiles(fs)}
   catch(e){console.error(e);if(form===fm&&$('fxerr')){$('fxerr').textContent=L('הקובץ מהמייל לא נטען. אפשר לצרף אותו ידנית.','The file from the message did not load. You can attach it by hand.');$('fxerr').hidden=false}}finally{fm.wait--}
 }
+// ---------- הצעות מהסוכן ----------
+// קישור #in=<base64url JSON> {v:1,items:[{id,k:'paid'|'due',pid,cat,amount,date,fm,note,noteEn,thread}]}.
+// מי שיש לו קישור יכול רק להציע: כל שדה נבדק, ושום דבר לא נרשם בלי לחיצה. החלק שאחרי # לא נשלח לשרת
+let IN=null,inSeen=false;
+function readIn(h){
+  const m=/^#?in=([\w-]{4,60000})$/.exec(h);if(!m)return false;inSeen=false;
+  try{const d=JSON.parse(new TextDecoder().decode(b64(m[1]))),str=(x,n)=>typeof x==='string'?x.slice(0,n):'';
+    IN=(Array.isArray(d.items)?d.items:[]).slice(0,60).filter(i=>i&&/^[\w-]{1,60}$/.test(i.id)&&Object.hasOwn(CATS,i.cat)&&typeof i.amount==='number'&&i.amount>0&&i.amount<1e6&&/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(i.date)&&typeof i.pid==='string')
+      .map(i=>({id:i.id,k:i.k==='due'?'due':'paid',pid:i.pid,cat:i.cat,amount:Math.round(i.amount*100)/100,ym:i.date.slice(0,7),day:+i.date.slice(8),fm:/^20\d\d-(0[1-9]|1[0-2])$/.test(i.fm)&&i.fm!==i.date.slice(0,7)?i.fm:'',note:str(i.note,300),noteEn:str(i.noteEn,300),thread:/^[0-9a-f]{10,20}$/.test(i.thread)?i.thread:''}));
+  }catch(e){console.error(e);IN=[]}
+  return true;
+}
+const inUnit=i=>PA.find(p=>p.id===i.pid),inLeft=()=>{const d=new Set(meta('gm')||[]);return(IN||[]).filter(i=>!d.has(i.id)&&!TA.some(t=>t.id==='gm-'+i.id)&&!inUnit(i)?.plan?.some(x=>x.id==='gm-'+i.id))};
+// תשלום דומה שכבר רשום: אותה דירה ואותו סכום, בהפרש של עד 6 ימים, או באותו חודש כשאין יום
+const inDup=i=>{const at=t=>Date.UTC(+t.ym.slice(0,4),+t.ym.slice(5)-1,t.day);return TA.find(t=>t.pid===i.pid&&Math.abs(t.amount-i.amount)<.011&&(t.day?Math.abs(at(t)-at(i))<=6*864e5:t.ym===i.ym))||(i.k==='due'?inUnit(i)?.plan?.find(x=>x.cat===i.cat&&x.amount&&Math.abs(x.amount-i.amount)<.011):null)};
+// תשלום קרוב שהתשלום הזה סוגר: אותו סוג, סכום קרוב, והמועד לא רחוק
+const inPlan=i=>i.k==='paid'?(inUnit(i)?.plan||[]).find(x=>x.cat===i.cat&&(!x.amount||Math.abs(x.amount-i.amount)<=x.amount*.1)&&(x.ym.length===4?x.ym===i.ym.slice(0,4):x.ym>=addM(i.ym,-3)&&x.ym<=addM(i.ym,3))):null;
+const inTx=i=>{const pl=inPlan(i),f=i.fm||(pl?forM(pl):''),x={pid:i.pid,ym:i.ym,day:i.day,cat:i.cat,amount:i.amount,note:i.note};if(i.noteEn)x.noteEn=i.noteEn;if(f&&f!==i.ym)x.fm=f;return x};
+function openIn(){
+  inSeen=true;form=null;const a=inLeft(),ok=a.filter(i=>inUnit(i)&&!inDup(i)),n=(IN||[]).length;
+  $('dlg').innerHTML=`<form><h2>${L('עדכונים מהמייל','Updates from email')}${a.length?` (${a.length})`:''}</h2>${a.length?`<p class="sub">${L('הסוכן מצא את אלה במייל. נרשם רק מה שתאשר.','The agent found these in your email. Only what you approve is recorded.')}</p>${ok.length>1?`<button type="button" data-act="inall">${L(`לרשום את כל ${ok.length} החדשים`,`Record all ${ok.length} new ones`)}</button>`:''}<ul class="gm">${a.map(i=>{const p=inUnit(i),d=p&&inDup(i),pl=p&&inPlan(i),inc=cat(i.cat).t==='in';return`<li><b>${inc?'+':'−'}${fmt(i.amount,1)} · ${cat(i.cat).n}</b><span>${p?esc(nm(p)):L('הדירה לא נמצאה באתר','This unit is not on the site')} · ${i.k==='due'?L('לתשלום עד','due by'):inc?L('התקבל','received'):L('שולם','paid')} <span class="n">${dstr(new Date(+i.ym.slice(0,4),+i.ym.slice(5)-1,i.day))}</span>${i.fm?` · ${L('עבור','for')} ${mname(i.fm)}`:''}</span>${i.note||i.noteEn?`<span class="sub"><bdi>${esc(L(i.note||i.noteEn,i.noteEn||i.note))}</bdi></span>`:''}${d?`<span>${tag(['ok',L('כנראה כבר רשום','Probably recorded already')])}</span>`:pl?`<span class="sub">${L('יסיר מהתשלומים הקרובים את','Will remove from upcoming payments')}: ${cat(pl.cat).n}${pl.amount?` ${fmt(pl.amount,1)}`:''}</span>`:''}${i.thread?`<a href="https://mail.google.com/mail/u/0/#all/${i.thread}" target="_blank" rel="noopener">${L('לפתוח את המייל','Open the email')}</a>`:''}<div class="acts">${p?`<button type="button" ${d?'class="soft"':''} data-act="inok" data-id="${esc(i.id)}">${i.k==='due'?L('לתשלומים הקרובים','Add to upcoming'):L('לרשום','Record')}</button>${i.k==='paid'?`<button type="button" class="soft" data-act="inedit" data-id="${esc(i.id)}">${L('לערוך ולצרף קבלה','Edit, attach receipt')}</button>`:''}`:''}<button type="button" class="line" data-act="inno" data-id="${esc(i.id)}">${L('לא לרשום','Skip')}</button></div></li>`}).join('')}</ul>`:`<p>${n?L('הכול טופל. אין עוד מה לאשר.','All done. Nothing left to approve.'):L('הקישור לא תקין. אפשר לבקש מהסוכן קישור חדש.','This link is not valid. Ask the agent for a new one.')}</p>`}<div class="acts"><button type="button" class="line" data-act="close">${L('סגירה','Close')}</button></div></form>`;if(!$('dlg').open)$('dlg').showModal();
+}
+async function inSave(i){
+  const p=inUnit(i);if(!p)return;
+  if(i.k==='due'){const x={id:'gm-'+i.id,ym:i.ym,day:i.day,cat:i.cat,amount:i.amount,note:i.note};if(i.noteEn)x.noteEn=i.noteEn;await setPlan(p,[...(p.plan||[]),x])}
+  else{const pl=inPlan(i);await save('tx','gm-'+i.id,inTx(i));if(pl)await setPlan(p,p.plan.filter(x=>x.id!==pl.id))}
+  gmDone(i.id);
+}
+
 document.addEventListener('change',e=>{if(e.target.id==='ten-s')openTen({p:e.target.dataset.p,i:e.target.value})});
 
 const go=v=>{S.view=v;S.sel=null;if(location.hash.slice(1)!==v)history.replaceState(null,'','#'+v);render();scrollTo(0,0)};
@@ -556,7 +585,7 @@ async send(){try{await dl.save({filename:`rentals-${(S.pid==='all'?S.book||'all'
 async copy(){try{await navigator.clipboard.writeText(csv('\t'));toast(L('הועתק. אפשר להדביק באקסל','Copied. You can paste it into Excel'))}catch{toast(L('ההעתקה נחסמה בדפדפן','The browser blocked copying'))}}};
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const r=A[b.dataset.act](b.dataset);if(r?.then){b.disabled=true;try{await r}catch(x){x&&fail(x)}finally{b.disabled=false}}});
 document.addEventListener('input',e=>{const i=e.target.id,cu=e.target.dataset?.cpa;if(cu){cpaOff[e.target.checked?'delete':'add'](cu);$('dlg').querySelectorAll('[data-act^=cpa]').forEach(b=>b.disabled=![...$('dlg').querySelectorAll('[data-cpa]')].some(x=>x.checked))}else if(i==='f-file'){addFiles([...e.target.files]);e.target.value=''}else if(i==='priv')S.priv=e.target.checked;else if(i==='q'||i==='ft'||i==='fc'){S[i]=e.target.value;$('txl').innerHTML=txl()}});
-addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(V[v]&&v!==S.view)go(v)});
+addEventListener('hashchange',()=>{if(readIn(location.hash)){history.replaceState(null,'','#'+S.view);if(ready)openIn();return}const v=location.hash.slice(1);if(V[v]&&v!==S.view)go(v)});
 
 let off=[],user=null,y0=false;
 // מי שמתחיל לנהל משנה שעוד לא הגיעה רואה אותה מיד
@@ -566,7 +595,7 @@ function connect(u){
   // כל משתמש רואה רק את הנתונים שלו
   col={properties:base.collection('properties'),tx:base.collection('tx'),files:base.collection('files'),meta:base.collection('meta')};
   const got={},live={},late=setTimeout(()=>{if(ready)return;msg=['לא מצליחים להגיע לנתונים כרגע. ממשיכים לנסות…','Cannot reach your data right now. Still trying…'];render()},10000);
-  const on=(k,f)=>off.push(col[k].onSnapshot({includeMetadataChanges:true},s=>{f(s.docs.map(d=>({...d.data(),id:d.id})));got[k]=got[k]||!s.metadata.fromCache||s.docs.length>0;live[k]=!s.metadata.fromCache;if(got.properties&&got.tx){ready=true;clearTimeout(late)}if(ready){if(!s.metadata.fromCache&&live.properties&&live.tx)firstYear();render()};if(live.properties&&live.tx)setTimeout(autoRun)},e=>{clearTimeout(late);console.error(e);msg=['החיבור לנתונים נותק. סגור ופתח מחדש את האפליקציה.','The data connection was lost. Close and reopen the app.'];ready?toast(L(...msg)):render()}));
+  const on=(k,f)=>off.push(col[k].onSnapshot({includeMetadataChanges:true},s=>{f(s.docs.map(d=>({...d.data(),id:d.id})));got[k]=got[k]||!s.metadata.fromCache||s.docs.length>0;live[k]=!s.metadata.fromCache;if(got.properties&&got.tx){ready=true;clearTimeout(late)}if(ready){if(!s.metadata.fromCache&&live.properties&&live.tx)firstYear();render();if(IN&&!inSeen&&live.properties&&live.tx&&!$('dlg').open)openIn()};if(live.properties&&live.tx)setTimeout(autoRun)},e=>{clearTimeout(late);console.error(e);msg=['החיבור לנתונים נותק. סגור ופתח מחדש את האפליקציה.','The data connection was lost. Close and reopen the app.'];ready?toast(L(...msg)):render()}));
   off.push(col.files.onSnapshot(s=>{F=s.docs.map(d=>({...d.data(),id:d.id}));fOff=false;if(ready)render()},e=>{console.warn('files',e?.code);fOff=true}));
   off.push(col.meta.doc('app').onSnapshot(s=>{META=s.data()||{};if(ready)render()},e=>console.warn('meta',e?.code)));
   on('properties',a=>{PA=a;split()});on('tx',a=>{TA=a.filter(t=>typeof t.ym==='string'&&typeof t.amount==='number');split()});
@@ -583,7 +612,7 @@ async google(){if(/FBAN|FBAV|Instagram|WhatsApp|Line\/|Telegram|; wv\)/i.test(na
 async signup(){if(!$('lf').reportValidity())return;try{await auth.createUserWithEmailAndPassword(...cred())}catch(x){aerr(x)}},
 async forgot(){const m=$('l-mail').value.trim();if(!m)return ferr(L('כתוב את המייל שלך ולחץ שוב','Enter your email and press again'));try{await auth.sendPasswordResetEmail(m)}catch(x){if(x?.code==='auth/invalid-email'||x?.code==='auth/network-request-failed')return aerr(x)}ferr(L('אם יש חשבון עם המייל הזה, נשלח אליו קישור לאיפוס. בדוק גם בספאם.','If that email has an account, a reset link was sent. Check spam too.'))},
 acct(){$('dlg').innerHTML=`<form><h2>${L('החשבון שלי','My account')}</h2><p dir="ltr" style="text-align:start">${esc(user.email||'')}</p><button type="button" class="soft" data-act="backup">${L('הורדת גיבוי','Download a backup')}</button><p class="sub">${bkAt()?`${L('גיבוי אחרון:','Last backup:')} <span class="n">${dstr(new Date(bkAt()))}</span>. `:''}${F.length?L(`כולל ${F.length} קבלות.`,`Includes ${F.length} receipts.`):''}</p>${scanOk()?`<button type="button" class="soft" data-act="scan">${L('סריקת מייל','Scan email')}</button>`:''}<button type="button" class="soft" data-act="invite">${L('שליחת קישור לחבר','Send a link to a friend')}</button><label>${L('טעינת נתונים מקובץ גיבוי','Load data from a backup file')}<input type="file" id="imp" accept=".json,.zip,application/json,application/zip"></label><p class="err" id="ferr" role="status" hidden></p><div class="acts"><button type="button" class="line" data-act="close">${L('סגירה','Close')}</button><button type="button" class="bad" data-act="signout">${L('יציאה מהחשבון','Sign out')}</button></div><p><button type="button" class="line" data-act="wipe">${L('מחיקת החשבון וכל הנתונים','Delete my account and all data')}</button></p></form>`;$('dlg').showModal()},
-async signout(){await auth.signOut()},
+async signout(){IN=null;await auth.signOut()},
 async invite(){const u=location.origin+location.pathname,t=L('אתר לניהול דירות להשכרה: שכירות, הוצאות, תשלומים קרובים ודוח שנתי. כל אחד נכנס עם חשבון משלו ורואה רק את הדירות שלו.','A site for managing rental units: rent, expenses, upcoming payments and a yearly report. Everyone signs in to their own account and sees only their own units.');if(navigator.maxTouchPoints&&navigator.share)try{return void await navigator.share({text:t,url:u})}catch(e){if(e.name==='AbortError')return}try{await navigator.clipboard.writeText(`${t}\n${u}`);toast(L('הקישור הועתק. אפשר להדביק בוואטסאפ','Link copied. Paste it in a message'))}catch{toast(u)}},
 wipe(){form=null;$('dlg').innerHTML=`<form><h2>${L('מחיקת החשבון','Delete account')}</h2><p>${L(`יימחקו לתמיד ${PA.length} דירות, ${TA.length} תנועות ו־${F.length} קבלות, מכל המכשירים. אי אפשר לשחזר בלי גיבוי.`,`This permanently deletes ${PA.length} units, ${TA.length} entries and ${F.length} receipts from every device. They cannot be restored without a backup.`)}</p><button type="button" class="soft" data-act="backup">${L('הורדת גיבוי','Download a backup')}</button><label>${L('כדי לאשר, כתוב: מחק','To confirm, type: delete')}<input id="wp" autocomplete="off"></label><p class="err" id="ferr" role="alert" hidden></p><div class="acts"><button type="button" class="line" data-act="close">${L('ביטול','Cancel')}</button><button type="button" class="bad" data-act="wipego">${L('מחיקה לתמיד','Delete forever')}</button></div></form>`;if(!$('dlg').open)$('dlg').showModal()},
 async wipego(){
@@ -592,7 +621,11 @@ async wipego(){
   try{const refs=[...F.flatMap(f=>[...[...Array(f.n||0)].map((_,i)=>col.files.doc(f.id).collection('parts').doc(String(i))),col.files.doc(f.id)]),...TA.map(t=>col.tx.doc(t.id)),...PA.map(p=>col.properties.doc(p.id))];
     if(META&&Object.keys(META).length)refs.push(col.meta.doc('app'));for(let i=0;i<refs.length;i+=400){const b=db.batch();refs.slice(i,i+400).forEach(x=>b.delete(x));await b.commit()}try{localStorage.removeItem('meta-'+u.uid);localStorage.removeItem('apts')}catch{}await u.delete();toast(L('החשבון והנתונים נמחקו','Account and data deleted'))}catch(e){console.error(e);ferr(L('המחיקה לא הושלמה. נסה שוב.','The deletion did not finish. Try again.'))}},
 backup});
-Object.assign(A,{ten:openTen,dep:openDep,tenpdf(d){const p=P.find(p=>p.id===d.p),l=+d.i<0?p:p.past[d.i];printDoc(d.l,inLang(d.l,()=>tenHtml(p,l)),`rent-statement-${inLang('en',()=>nm(p)).replace(/[^\w]+/g,'-')}-${d.l}`)},snooze(){setMeta({snooze:Date.now()+7*864e5})},scan(){openScan()},scanlist(){scanList()},gmadd:d=>gmAdd(d.id),gmskip(d){gmDone(d.id);scanList()},gmam(d){$('f-amount').value=d.v}});
+Object.assign(A,{ten:openTen,dep:openDep,tenpdf(d){const p=P.find(p=>p.id===d.p),l=+d.i<0?p:p.past[d.i];printDoc(d.l,inLang(d.l,()=>tenHtml(p,l)),`rent-statement-${inLang('en',()=>nm(p)).replace(/[^\w]+/g,'-')}-${d.l}`)},snooze(){setMeta({snooze:Date.now()+7*864e5})},scan(){openScan()},scanlist(){scanList()},gmadd:d=>gmAdd(d.id),gmskip(d){gmDone(d.id);scanList()},gmam(d){$('f-amount').value=d.v},
+async inok(d){const i=inLeft().find(i=>i.id===d.id);if(i){await inSave(i);toast(L('נרשם','Recorded'))}openIn()},
+async inall(){const a=inLeft().filter(i=>inUnit(i)&&!inDup(i));let n=0;for(const i of a)if(!inDup(i)){await inSave(i);n++}toast(L(`נרשמו ${n}`,`${n} recorded`));openIn()},
+inno(d){gmDone(d.id);openIn()},
+inedit(d){const i=inLeft().find(i=>i.id===d.id),p=i&&inUnit(i);if(!p)return openIn();if(S.book!==bk(p)){S.book=bk(p);S.pid='all';split();keep();render()}$('dlg').scrollTop=0;openTx({...inTx(i),gm:i.id,plan:inPlan(i)?.id,back:1})}});
 // ייבוא: מוסיף, ומחליף רק רשומות עם אותו מזהה
 let imp=null;
 document.addEventListener('change',async e=>{if(e.target.id!=='imp')return;imp=null;try{
@@ -610,7 +643,7 @@ document.addEventListener('change',async e=>{if(e.target.id!=='imp')return;imp=n
 A.loadbk=async()=>{if(!navigator.onLine)return ferr(L('צריך חיבור לאינטרנט כדי לטעון','Loading needs an internet connection'));const i=imp;if(await backup()===true&&imp===i&&$('imp'))await A.load()};
 A.load=async()=>{if(!navigator.onLine)return ferr(L('צריך חיבור לאינטרנט כדי לטעון','Loading needs an internet connection'));const w=[...Object.entries(imp.properties).map(x=>['properties',...x]),...Object.entries(imp.tx).map(x=>['tx',...x])];for(let i=0;!i||i<w.length;i+=400){const b=db.batch();for(const[k,id,d]of w.slice(i,i+400))b.set(col[k].doc(id),d);if(!i)for(const[id,d]of Object.entries(imp.patch))b.set(col.properties.doc(id),d,{merge:true});await b.commit()}try{await loadFiles(imp)}catch(e){console.error(e);return ferr(L('הנתונים נטענו, אבל חלק מהקבלות לא. אפשר לטעון שוב את אותו קובץ.','The data was loaded, but some receipts were not. You can load the same file again.'))}$('dlg').close();toast(L('הנתונים נטענו','Data loaded'))};
 
-const v0=location.hash.slice(1);if(V[v0])S.view=v0;
+if(readIn(location.hash))history.replaceState(null,'',location.pathname);const v0=location.hash.slice(1);if(V[v0])S.view=v0;
 if(!window.FIREBASE_CONFIG?.apiKey){msg=['האתר עוד לא מחובר ל-Firebase.','This site is not connected to Firebase yet.'];render()}
 else{render();auth.onAuthStateChanged(u=>{disconnect();signed=!!u;if(u)connect(u);render()})}
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(console.error);
